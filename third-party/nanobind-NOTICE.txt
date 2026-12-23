@@ -1,0 +1,10 @@
+nanobind and nanobind-backend
+=============================
+
+hola-nano builds its Python extension with nanobind and its split-mode
+backend. The runtime nanobind-backend package is installed separately
+from PyPI.
+
+Source: https://github.com/wjakob/nanobind
+Copyright (c) 2022 Wenzel Jakob
+License: BSD 3-Clause (see LICENSES/BSD-3-Clause.txt)

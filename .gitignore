@@ -1,0 +1,108 @@
+# Prerequisites
+*.d
+
+# Compiled Object files
+*.slo
+*.lo
+*.o
+*.obj
+
+# Precompiled Headers
+*.gch
+*.pch
+
+# Linker files
+*.ilk
+*.pdb
+*.exp
+*.lib
+
+# Compiled Dynamic libraries
+*.so
+*.dylib
+*.dll
+*.pyd
+*.so.*
+*.cpython-*.pyd
+
+# Fortran module files
+*.mod
+*.smod
+
+# Compiled Static libraries
+*.lai
+*.la
+*.a
+
+# Executables
+*.exe
+*.out
+*.app
+
+# Python bytecode / caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+# uv re-resolves on every sync; key versions are pinned in pyproject.toml
+uv.lock
+.cache/
+Testing/
+
+# Build directories
+[Bb]uild/
+[Bb]uild-*/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+install_manifest.txt
+
+# Distribution / packaging
+dist/
+downloads/
+eggs/
+.eggs/
+*.egg-info/
+*.egg
+wheels/
+wheelhouse/
+*.whl
+*.tar.gz
+
+# Environments
+.env
+.venv/
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# Other build binaries
+bin/
+
+# Editor / OS
+.DS_Store
+.vscode
+
+# Temporary files
+*.tmp
+*.log
+*.bak
+*.swp
+
+# vcpkg
+vcpkg_installed/
+
+# debug information files
+*.dwo
+
+# agents
+.claude
+CLAUDE.md
+AGENTS.md
+GEMINI.md

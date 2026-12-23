@@ -1,0 +1,8 @@
+hola-graph
+==========
+
+hola-nano is a nanobind port of hola-graph by Shakeeb Alireza.
+
+Source: https://github.com/shakfu/hola-graph
+Copyright (c) 2025 Shakeeb Alireza
+License: MIT (see LICENSES/MIT.txt)

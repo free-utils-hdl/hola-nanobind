@@ -1,0 +1,51 @@
+version = 1
+
+SPDX-PackageName = "hola-nano"
+SPDX-PackageSupplier = "The hola-nano Authors and contributors"
+SPDX-PackageDownloadLocation = "https://github.com/free-utils-hdl/hola-nanobind"
+SPDX-PackageComment = "Based on AGPL-3.0-or-later with Section 7 additional terms; see LICENSE_ADDITIONS.md and NOTICE."
+
+[[annotations]]
+path = [
+  ".github/**",
+  ".gitignore",
+  ".gitmodules",
+  ".python-version",
+  "CHANGELOG.md",
+  "constraints.txt",
+  "CMakeLists.txt",
+  "CONTRIBUTING.md",
+  "LICENSE_ADDITIONS.md",
+  "Makefile",
+  "NOTICE",
+  "README.md",
+  "RELEASE_CHECKLIST.md",
+  "REUSE.toml",
+  "TODO.md",
+  "docs/**",
+  "pyproject.toml",
+  "scripts/**",
+  "src/**",
+  "tests/**",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 The hola-nano Authors and contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+
+[[annotations]]
+path = ["third-party/Adaptagrams-COPYING.txt"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2004-2013 Monash University"
+SPDX-License-Identifier = "LGPL-2.1-or-later"
+
+[[annotations]]
+path = ["third-party/hola-graph-NOTICE.txt"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2025 Shakeeb Alireza"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["third-party/nanobind-NOTICE.txt"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2022 Wenzel Jakob"
+SPDX-License-Identifier = "BSD-3-Clause"

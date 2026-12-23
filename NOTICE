@@ -1,0 +1,48 @@
+hola-nano
+=========
+
+Copyright (C) 2026 The hola-nano Authors and contributors.
+
+This project is licensed under the GNU Affero General Public License,
+version 3 or any later version (AGPL-3.0-or-later), with additional
+terms under Section 7 of that license. See LICENSE and
+LICENSE_ADDITIONS.md for the full terms. This project is based on
+AGPL-3.0-or-later with Section 7 additional terms.
+
+Original work attribution
+-------------------------
+
+hola-nano is a nanobind port of hola-graph by Shakeeb Alireza:
+https://github.com/shakfu/hola-graph
+Copyright (c) 2025 Shakeeb Alireza
+License: MIT (see LICENSES/MIT.txt and third-party/hola-graph-NOTICE.txt)
+
+The HOLA algorithm was described by Steve Kieffer, Tim Dwyer, Kim
+Marriott and Michael Wybrow in "HOLA: Human-like Orthogonal Network
+Layout", IEEE Transactions on Visualization and Computer Graphics,
+22(1), 2016.
+
+Third-party components included in the compiled extension
+---------------------------------------------------------
+
+Adaptagrams (libavoid, libcola, libvpsc, libtopology, libdialect)
+Copyright (C) 2004-2013 Monash University and contributors; see
+third-party/Adaptagrams-COPYING.txt for the upstream copyright notice.
+License: GNU Lesser General Public License, version 2.1 or later
+(LGPL-2.1-or-later); see LICENSES/LGPL-2.1-or-later.txt.
+Source: https://github.com/free-utils-hdl/adaptagrams (branch `aksem`).
+The build fetches and compiles Adaptagrams as static libraries; no
+local source patches are applied to Adaptagrams.
+
+nanobind
+Copyright (c) 2022 Wenzel Jakob.
+License: BSD 3-Clause (see LICENSES/BSD-3-Clause.txt and third-party/nanobind-NOTICE.txt).
+Source: https://github.com/wjakob/nanobind
+nanobind headers and the split-mode backend are used to build the
+extension; the runtime `nanobind-backend` package is distributed under
+the same BSD 3-Clause license.
+
+Other runtime/optional dependencies are not bundled in the project
+source tree or compiled into the extension and are installed separately
+from PyPI under their own licenses, including `matplotlib`, `networkx`
+and `numpy`.
