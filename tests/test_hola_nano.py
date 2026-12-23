@@ -819,6 +819,16 @@ for label in "ABCD":
 """
 
 
+def _run_layout_script(body: str) -> None:
+    import subprocess
+
+    result = subprocess.run(
+        [sys.executable, "-c", _CRASH_PREAMBLE + body],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 
@@ -829,5 +839,29 @@ for label in "ABCD":
 
 
 
+class TestCyclicLayout:
+    """Regression tests for layout() on graphs with a cycle."""
+
+    @pytest.mark.parametrize(
+        "positions",
+        [
+            [(0, 0)] * 4,  # default positions
+            [(-300, 0), (-200, 0), (-250, -80), (-150, -80)],
+        ],
+        ids=["coincident_origin", "negative_x"],
+    )
+    def test_first_layout_cycle(self, positions):
+        body = "".join(
+            f"g.nodes[{i}].position = ({x}, {y})\n"
+            for i, (x, y) in enumerate(positions)
+        )
+        _run_layout_script(
+            body + 'g.connect("A", "B")\n'
+            'g.connect("B", "C")\n'
+            'g.connect("C", "A")\n'
+            'g.connect("C", "D")\n'
+            "g.layout()\n"
+            "g.layout()\n"
+        )
 
 
