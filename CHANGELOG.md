@@ -12,15 +12,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - High-level Python API: `HolaGraph`, `HolaNode` and `HolaEdge`, including node
   and edge editing, layout, transforms, SVG/TGLF/JSON I/O, NetworkX conversion,
   validation and automatic node labels.
+- `LayoutSession` for position-preserving incremental editing: the first
+  `layout()` runs full HOLA unless constructed with `has_layout=True`, later
+  calls place new nodes next to their neighbours and re-route only new edges,
+  edges of moved nodes and edges blocked by a node, and `relayout()` runs full
+  HOLA again.
 - `HolaGraph.route(opts=..., keep_routes=...)` and the low-level
   `Graph.route(routingType, opts, keep_routes)` route in HOLA's router style and
   can keep valid routes while re-routing blocked or missing ones.
 - `HolaOpts.singleLinePerSide` (opt-in, default `False`) makes all edges leaving
-  the same side of a node share one line until they diverge.
+  the same side of a node share one line until they diverge. It is honored by
+  `HolaGraph.layout(opts)`, `HolaGraph.route(opts=...)` and `LayoutSession`.
 - `HolaEdge.route` snapshots the drawn route. `HolaGraph.to_svg()` draws node
-  labels and rounded edge corners with `labels=` and `corner_radius=` options.
-- Low-level bindings for `Graph`, `Node`, `Edge`, `HolaOpts`, `ColaOptions`,
-  `avoid` geometry types, routing helpers, and tree/ACA/constraint APIs.
+  labels and rounded edge corners with `labels=` and `corner_radius=` options;
+  `LayoutSession.to_svg()` forwards both options.
+- Low-level bindings for Graph, Node, Edge, HolaOpts, ColaOptions, `avoid`
+  geometry types, routing helpers, tree/ACA/constraint APIs and local node
+  placement (`place_new_node`).
 - Low-level routing helpers: `edge_route_points(graph)`,
   `Edge.get_route_points()` and the experimental `libavoid_rect_route()`.
 - `hola_nano.utils` with validation helpers, `GraphBuilder`, layout option
@@ -36,15 +44,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Linked mode remains opt-in for native Windows ARM64 Python 3.10 and explicit
   MinGW/UCRT64 builds.
 - Requires Python 3.10 or later.
-- Uses libdialect's `doHOLAComponents` and `NodeEdgeLookupGuard`; disconnected
-  and cyclic graphs are laid out safely and node degrees remain consistent
-  after layout.
+- Windows wheels automatically run `delvewheel repair` through the PEP 517
+  backend so `MSVCP140.dll` is vendored into `hola_nano.libs`; MSVC, Linux and
+  macOS builds strip unused symbols and export only the Python module entry
+  point.
+- Uses libdialect's `doHOLAComponents`, `NodeEdgeLookupGuard` and
+  `placeNewNode`; disconnected and cyclic graphs are laid out safely and node
+  degrees remain consistent after layout.
 
 ### Fixed
 
 - Full HOLA layouts clamp route ends back inside thin nodes when nudging leaves
   them in the node padding, and incremental routing retries a full re-route if
   kept routes push a new route through a node.
+- `LayoutSession.add_node()` resolves an invalid `near` reference before
+  changing the graph, keeps positions assigned after `add_node()`, and checks
+  hand-positioned nodes when placing new nodes.
 - Layout of disconnected graphs places each component separately, one ideal
   edge length apart.
 - Cyclic graphs whose nodes all have non-positive x coordinates no longer

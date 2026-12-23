@@ -1523,6 +1523,402 @@ class TestEdges:
         )
 
 
+class TestLayoutSession:
+    """Tests for incremental LayoutSession editing."""
+
+    @staticmethod
+    def _path_session(length: int, **kwargs):
+        from hola_nano import LayoutSession
+
+        session = LayoutSession(**kwargs)
+        nodes = [session.add_node(30, 20, label=f"N{i}") for i in range(length)]
+        for source, target in pairwise(nodes):
+            session.connect(source, target)
+        return session, nodes
+
+    @staticmethod
+    def _overlap(a, b) -> bool:
+        ax, ay = a.position
+        bx, by = b.position
+        return (
+            abs(ax - bx) < (a.width + b.width) / 2
+            and abs(ay - by) < (a.height + b.height) / 2
+        )
+
+    @staticmethod
+    def _routes_inside_nodes(session) -> bool:
+        boxes = {node.id: node.bounds for node in session.graph.nodes}
+        _, edge_section, _ = session.to_tglf().split("#")[:3]
+        found_edge = False
+        for line in edge_section.splitlines():
+            parts = line.split()
+            if len(parts) < 6:
+                continue
+            found_edge = True
+            source, target = int(parts[0]), int(parts[1])
+            coords = [float(value) for value in parts[2:]]
+            points = list(zip(coords[0::2], coords[1::2], strict=True))
+            if not points:
+                return False
+            for node_id, point in ((source, points[0]), (target, points[-1])):
+                x0, y0, x1, y1 = boxes[node_id]
+                if not (x0 <= point[0] <= x1 and y0 <= point[1] <= y1):
+                    return False
+        return found_edge
+
+    def test_first_layout_is_full(self):
+        session, nodes = self._path_session(4)
+        assert session.dirty
+        assert not session.has_layout
+
+        session.layout()
+
+        assert session.has_layout
+        assert not session.dirty
+        assert all(math.isfinite(value) for node in nodes for value in node.position)
+        assert len({node.position for node in nodes}) == len(nodes)
+
+    def test_incremental_layout_preserves_positions(self):
+        session, nodes = self._path_session(4)
+        session.layout()
+        before = session.positions
+
+        new_node = session.add_node(30, 20, label="NEW", near=nodes[1])
+        session.connect(nodes[1], new_node)
+        session.layout()
+
+        after = session.positions
+        for label, position in before.items():
+            assert after[label] == position, f"{label} moved in incremental layout"
+        assert not self._overlap(new_node, nodes[1])
+        assert not session.dirty
+
+    def test_explicit_position_is_not_overwritten(self):
+        session, nodes = self._path_session(3)
+        session.layout()
+
+        node = session.add_node(30, 20, label="FIXED", x=250.0, y=125.0)
+        session.connect(nodes[2], node)
+        session.layout()
+        assert node.position == (250.0, 125.0)
+
+    def test_remove_node_with_remaining_edges_incremental(self):
+        from hola_nano import LayoutSession
+
+        session = LayoutSession()
+        a = session.add_node(30, 20, label="A")
+        b = session.add_node(30, 20, label="B")
+        c = session.add_node(30, 20, label="C")
+        session.connect(a, b)
+        session.connect(b, c)
+        session.connect(a, c)
+        session.layout()
+        before = {a.label: a.position, b.label: b.position}
+
+        session.remove_node("C")
+        assert session.num_nodes == 2
+        assert session.num_edges == 1
+
+        session.layout()
+        assert session.has_layout
+        assert not session.dirty
+        assert {a.label: a.position, b.label: b.position} == before
+
+    def test_relayout_is_repeatable(self):
+        session, nodes = self._path_session(3)
+        session.layout()
+
+        extra = session.add_node(30, 20, label="X")
+        session.connect(nodes[0], extra)
+        session.relayout()
+        first = session.positions
+        session.relayout()
+
+        assert set(session.positions) == set(first)
+        for label, position in first.items():
+            assert session.positions[label] == pytest.approx(position, abs=1e-6)
+        assert all(
+            math.isfinite(value)
+            for position in session.positions.values()
+            for value in position
+        )
+
+    def test_relayout_after_disconnect_splits_graph(self):
+        from hola_nano import LayoutSession
+
+        session = LayoutSession()
+        for label in "ABCD":
+            session.add_node(30, 20, label=label)
+        session.connect("A", "B")
+        session.connect("B", "C")
+        session.connect("C", "D")
+        session.layout()
+
+        assert session.disconnect("B", "C") is True
+        assert session.num_edges == 2
+        session.relayout()
+        assert session.has_layout
+        assert all(
+            math.isfinite(value)
+            for node in session.graph.nodes
+            for value in node.position
+        )
+
+    def test_edgeless_session_places_nodes(self):
+        from hola_nano import LayoutSession
+
+        session = LayoutSession()
+        a = session.add_node(30, 20, label="A")
+        b = session.add_node(30, 20, label="B")
+        session.layout()
+
+        assert not session.has_layout
+        assert not session.dirty
+        assert a.position != b.position
+        assert b.x > a.x
+
+        session.connect(a, b)
+        session.layout()
+
+        assert session.has_layout
+        assert not session.dirty
+        assert all(math.isfinite(value) for node in (a, b) for value in node.position)
+        assert a.position != b.position
+
+    def test_degenerate_coincident_triangle(self):
+        from hola_nano import LayoutSession
+
+        session = LayoutSession()
+        nodes = [
+            session.add_node(30, 20, label=label, x=0.0, y=0.0)
+            for label in ("A", "B", "C")
+        ]
+        session.connect(nodes[0], nodes[1])
+        session.connect(nodes[1], nodes[2])
+        session.connect(nodes[0], nodes[2])
+
+        session.layout()
+        assert session.has_layout
+        assert all(math.isfinite(value) for node in nodes for value in node.position)
+
+    def test_start_state_is_explicit_for_positioned_graph(self):
+        from hola_nano import HolaGraph, LayoutSession
+
+        g = HolaGraph()
+        a = g.add_node(30, 20, label="A", x=0.0, y=0.0)
+        b = g.add_node(30, 20, label="B", x=200.0, y=100.0)
+        g.connect(a, b)
+
+        session = LayoutSession(g)
+        assert session.has_layout is False
+        session.layout()
+        assert session.has_layout is True
+
+    def test_has_layout_true_preserves_positions_on_first_call(self):
+        from hola_nano import HolaGraph, LayoutSession
+
+        g = HolaGraph()
+        a = g.add_node(30, 20, label="A", x=0.0, y=0.0)
+        b = g.add_node(30, 20, label="B", x=200.0, y=100.0)
+        g.connect(a, b)
+
+        session = LayoutSession(g, has_layout=True)
+        before = (a.position, b.position)
+        session.layout()
+        assert (a.position, b.position) == before
+
+    def test_incremental_non_orthogonal_route(self):
+        session, nodes = self._path_session(2, orthogonal=False)
+        session.layout()
+
+        extra = session.add_node(30, 20, label="X", near=nodes[1])
+        session.connect(nodes[1], extra)
+        session.layout()
+        assert session.has_layout
+        assert len(session.to_svg()) > 0
+
+    def test_add_node_invalid_near_leaves_graph_unchanged(self):
+        session, nodes = self._path_session(2)
+        session.layout()
+        assert not session.dirty
+
+        with pytest.raises(KeyError):
+            session.add_node(30, 20, label="C", near="typo")
+
+        assert session.num_nodes == 2
+        assert session.num_edges == 1
+        assert not session.dirty
+        node = session.add_node(30, 20, label="C", near=nodes[1])
+        assert node.label == "C"
+        assert session.num_nodes == 3
+
+    def test_fifth_neighbour_around_one_anchor_does_not_overlap(self):
+        session, nodes = self._path_session(2)
+        session.layout()
+        anchor = nodes[1]
+        extra_nodes = []
+        for index in range(5):
+            new_node = session.add_node(30, 20, label=f"NEW{index}", near=anchor)
+            session.connect(anchor, new_node)
+            extra_nodes.append(new_node)
+        before = {node.label: node.position for node in extra_nodes}
+
+        session.layout()
+
+        all_nodes = [*nodes, *extra_nodes]
+        assert len({node.position for node in all_nodes}) == len(all_nodes)
+        for node in extra_nodes:
+            assert node.position == before[node.label]
+        for index, first in enumerate(all_nodes):
+            for second in all_nodes[index + 1 :]:
+                assert not self._overlap(first, second), (
+                    first.label,
+                    second.label,
+                    first.position,
+                    second.position,
+                )
+
+    def test_incremental_layout_reroutes_after_position_change(self):
+        session, nodes = self._path_session(3)
+        session.layout()
+        assert self._routes_inside_nodes(session)
+
+        moved = nodes[1]
+        moved.position = (moved.x + 160.0, moved.y + 90.0)
+        assert not session.dirty
+
+        session.layout()
+
+        assert self._routes_inside_nodes(session)
+
+    def test_new_component_is_placed_outward(self):
+        from hola_nano import HolaGraph, LayoutSession
+
+        graph = HolaGraph()
+        a = graph.add_node(30, 20, label="A", x=0.0, y=0.0)
+        b = graph.add_node(30, 20, label="B", x=100.0, y=0.0)
+        graph.connect(a, b)
+        session = LayoutSession(graph, has_layout=True)
+        existing_right = max(a.bounds[2], b.bounds[2])
+        c = session.add_node(30, 20, label="C")
+        d = session.add_node(30, 20, label="D")
+        session.connect(c, d)
+
+        session.layout()
+
+        assert not self._overlap(c, d)
+        assert c.bounds[0] > existing_right
+        assert d.bounds[0] > existing_right
+
+    def test_new_chain_grows_outward_from_positioned_anchor(self):
+        from hola_nano import HolaGraph, LayoutSession
+
+        graph = HolaGraph()
+        anchor = graph.add_node(30, 20, label="A", x=200.0, y=100.0)
+        session = LayoutSession(graph, has_layout=True)
+        leaf = session.add_node(30, 20, label="LEAF")
+        middle = session.add_node(30, 20, label="MID")
+        attached = session.add_node(30, 20, label="ATT")
+        session.connect(leaf, middle)
+        session.connect(middle, attached)
+        session.connect(attached, anchor)
+
+        session.layout()
+
+        new_nodes = (leaf, middle, attached)
+        assert all(
+            math.isfinite(value) for node in new_nodes for value in node.position
+        )
+        for node in new_nodes:
+            assert math.hypot(node.x - anchor.x, node.y - anchor.y) < 180.0
+        placed_nodes = [anchor, *new_nodes]
+        for index, first in enumerate(placed_nodes):
+            for second in placed_nodes[index + 1 :]:
+                assert not self._overlap(first, second), (
+                    first.label,
+                    second.label,
+                )
+
+    def test_near_unplaced_node_is_deferred_until_positioned(self):
+        from hola_nano import HolaGraph, LayoutSession
+
+        graph = HolaGraph()
+        anchor = graph.add_node(30, 20, label="A", x=200.0, y=100.0)
+        session = LayoutSession(graph, has_layout=True)
+        target = session.add_node(30, 20, label="T")
+        session.connect(anchor, target)
+        child = session.add_node(30, 20, label="C", near=target)
+
+        session.layout()
+
+        assert not self._overlap(child, target)
+        assert math.hypot(child.x - target.x, child.y - target.y) < 80.0
+        assert math.hypot(child.x - anchor.x, child.y - anchor.y) < 150.0
+
+    def test_invalid_near_before_first_layout_raises(self):
+        from hola_nano import LayoutSession
+
+        session = LayoutSession()
+        with pytest.raises(KeyError):
+            session.add_node(30, 20, label="A", near="typo")
+        assert session.num_nodes == 0
+        assert not session.dirty
+
+    def test_position_set_after_add_node_is_kept(self):
+        session, nodes = self._path_session(2)
+        session.layout()
+
+        node = session.add_node(30, 20, label="M")
+        node.position = (500.0, 500.0)
+        session.connect(nodes[1], node)
+        child = session.add_node(30, 20, label="C", near=node)
+        session.layout()
+
+        assert node.position == (500.0, 500.0)
+        assert math.hypot(child.x - node.x, child.y - node.y) < 80.0
+        assert not self._overlap(child, node)
+
+    def test_new_node_avoids_node_positioned_by_hand(self):
+        session, nodes = self._path_session(2)
+        session.layout()
+        first = session.add_node(30, 20, label="C", near=nodes[1])
+        spot = first.position
+        session.remove_node(first)
+
+        by_hand = session.add_node(30, 20, label="M")
+        by_hand.position = spot
+        second = session.add_node(30, 20, label="D", near=nodes[1])
+
+        assert not self._overlap(second, by_hand)
+
+    def test_to_svg_forwards_drawing_options(self):
+        session, _ = self._path_session(3)
+        session.layout()
+        options = {"labels": False, "corner_radius": 0}
+        assert session.to_svg(**options) == session.graph.to_svg(**options)
+        assert session.to_svg(**options) != session.to_svg()
+
+    def test_moved_node_reroutes_only_its_edges(self):
+        from hola_nano import HolaGraph, LayoutSession
+
+        g = HolaGraph()
+        a, b, c, d = (
+            g.add_node(30, 20, label=label, x=i * 100.0, y=0.0)
+            for i, label in enumerate("ABCD")
+        )
+        g.connect(a, b)
+        g.connect(c, d)
+        session = LayoutSession(g, has_layout=True)
+        session.layout()
+        before = [e.route for e in g.edges]
+
+        # The old route still ends inside B, so only the move can trigger this.
+        b.y += 5.0
+        session.layout()
+
+        after = [e.route for e in g.edges]
+        assert after[0] != before[0]
+        assert after[1] == before[1]
 
 
 class TestCyclicLayout:
@@ -1630,3 +2026,312 @@ class TestDisconnectedLayout:
             "expected = {'A': 0, 'C': 1, 'D': 1}\n"
             "g.layout()\n" + self._CHECKS
         )
+
+
+class TestRoutingAndIncrementalRoutes:
+    """Regression tests for incremental routing and route-end clamping."""
+
+    @staticmethod
+    def _assert_routes_valid(g):
+        tol = 1e-3
+        for e in g.edges:
+            assert len(e.route) >= 2, e
+            for node, point in ((e.source, e.route[0]), (e.target, e.route[-1])):
+                assert abs(point[0] - node.x) <= node.width / 2 + tol, (e, point)
+                assert abs(point[1] - node.y) <= node.height / 2 + tol, (e, point)
+            for (x1, y1), (x2, y2) in zip(e.route, e.route[1:], strict=False):
+                assert abs(x1 - x2) <= tol or abs(y1 - y2) <= tol, (e, e.route)
+                for n in g.nodes:
+                    if n is e.source or n is e.target:
+                        continue
+                    assert not (
+                        max(x1, x2) > n.x - n.width / 2 + tol
+                        and min(x1, x2) < n.x + n.width / 2 - tol
+                        and max(y1, y2) > n.y - n.height / 2 + tol
+                        and min(y1, y2) < n.y + n.height / 2 - tol
+                    ), (e, e.route, n)
+
+    def test_route_keep_routes_replaces_only_blocked_routes(self):
+        from hola_nano import HolaGraph
+
+        g = HolaGraph()
+        a = g.add_node(30, 20, x=0.0, y=0.0)
+        b = g.add_node(30, 20, x=200.0, y=0.0)
+        c = g.add_node(30, 20, x=0.0, y=100.0)
+        d = g.add_node(30, 20, x=200.0, y=100.0)
+        g.connect(a, b)
+        g.connect(c, d)
+        g.route(keep_routes=True)
+        before = [e.route for e in g.edges]
+        assert all(len(route) >= 2 for route in before)
+
+        g.add_node(30, 20, x=100.0, y=0.0)
+        g.route(keep_routes=True)
+
+        after = [e.route for e in g.edges]
+        assert len(after[0]) > len(before[0])
+        assert after[1] == before[1]
+
+    @staticmethod
+    def _graph_with_routes(nodes, edges):
+        from hola_nano import HolaGraph
+
+        g = HolaGraph()
+        by_label = {}
+        for label, x, y, width, height in nodes:
+            by_label[label] = g.add_node(width, height, x=x, y=y, label=label)
+        for source_label, target_label, _ in edges:
+            g.connect(by_label[source_label], by_label[target_label])
+        free_edges = list(g._graph.get_edge_lookup().values())
+        for source_label, target_label, route in edges:
+            source, target = by_label[source_label], by_label[target_label]
+            edge = next(
+                e
+                for e in free_edges
+                if e.get_end_ids() == (source.id, target.id) and not e.get_route()
+            )
+            for x, y in route:
+                edge.add_route_point(x, y)
+        return g
+
+    def test_new_route_is_not_pushed_into_a_node_by_kept_routes(self):
+        """n4 blocks n2 -> n3, whose new route runs beside two kept routes."""
+        nodes = [
+            ("n1", 43.434, 71.406, 63.968, 119.913),
+            ("n2", 191.815, 71.406, 54.613, 16.553),
+            ("n3", 43.434, 202.632, 13.246, 73.84),
+            ("n4", 102.04, 202.632, 63.968, 119.913),
+        ]
+        blocked = [(187.819, 71.406), (187.819, 148.538), (47.43, 148.538)]
+        edges = [
+            ("n2", "n3", [*blocked, (47.43, 202.632)]),
+            ("n1", "n2", [(43.434, 71.402), (191.815, 71.402)]),
+            ("n1", "n3", [(43.43, 71.406), (43.43, 202.632)]),
+        ]
+        g = self._graph_with_routes(nodes, edges)
+        g.route(keep_routes=True)
+        self._assert_routes_valid(g)
+
+    @pytest.mark.parametrize(
+        ("sizes", "edges"),
+        [
+            (
+                [
+                    (76.15250909071266, 15.867623817730045),
+                    (47.991682764277215, 82.9393138577202),
+                    (90.93237629628028, 81.07160912341308),
+                    (119.68156691062121, 103.09144445121777),
+                    (63.637728657429996, 115.05422441840567),
+                ],
+                [(2, 4), (1, 3), (3, 4), (0, 2), (1, 2), (0, 3), (2, 3)],
+            ),
+            (
+                [
+                    (19.11784428184627, 11.455187122825695),
+                    (20.608705384648214, 92.49117250848495),
+                    (14.605087576983864, 26.949497979064773),
+                    (17.355605192812487, 15.692612097427112),
+                    (28.56148777522542, 83.80694679878718),
+                    (25.609495485530697, 21.622683245364268),
+                    (21.171136230122144, 29.42295465640251),
+                    (16.277021812187087, 18.54354736563273),
+                    (12.588821252783433, 23.71842250885811),
+                    (10.948561359727629, 27.186844662895318),
+                    (18.888987807089876, 13.201349184208137),
+                    (20.229273306391303, 84.6173549877488),
+                ],
+                [
+                    (0, 1),
+                    (0, 2),
+                    (0, 3),
+                    (1, 4),
+                    (1, 5),
+                    (1, 6),
+                    (2, 7),
+                    (0, 8),
+                    (0, 9),
+                    (8, 10),
+                    (5, 11),
+                    (4, 6),
+                ],
+            ),
+        ],
+        ids=["graph_1252", "mixed_tree_609"],
+    )
+    def test_layout_route_ends_stay_inside_thin_nodes(self, sizes, edges):
+        from hola_nano import HolaGraph
+
+        g = HolaGraph()
+        nodes = [g.add_node(width, height) for width, height in sizes]
+        for source, target in edges:
+            g.connect(nodes[source], nodes[target])
+        g.layout()
+        self._assert_routes_valid(g)
+
+
+class TestSingleLineAndAdaptagramsRegressions:
+    """Tests for newer adaptagrams routing and layout fixes."""
+
+    @staticmethod
+    def _assert_no_overlap(g, tol=1e-6):
+        nodes = g.nodes
+        for i, a in enumerate(nodes):
+            for b in nodes[i + 1 :]:
+                dx = abs(a.x - b.x) - (a.width + b.width) / 2
+                dy = abs(a.y - b.y) - (a.height + b.height) / 2
+                assert max(dx, dy) >= -tol, (a.label, b.label, dx, dy)
+
+    @staticmethod
+    def _hub_lines(g, hub):
+        tol = 1e-3
+        half_w = hub.width / 2
+        half_h = hub.height / 2
+        lines = set()
+        sides = set()
+        hub_edges = 0
+        for edge in g.edges:
+            if edge.source.id != hub.id:
+                continue
+            hub_edges += 1
+            assert len(edge.route) >= 2, edge.route
+            found = False
+            for x, y in edge.route:
+                if abs(x - hub.x) <= half_w + tol and abs(y - hub.y) <= half_h + tol:
+                    continue
+                if x > hub.x + half_w + tol:
+                    side, at = "right", y
+                elif x < hub.x - half_w - tol:
+                    side, at = "left", y
+                elif y > hub.y + half_h + tol:
+                    side, at = "bottom", x
+                else:
+                    side, at = "top", x
+                sides.add(side)
+                lines.add((side, round(at * 1000)))
+                found = True
+                break
+            assert found, edge.route
+        assert hub_edges == 6
+        return lines, sides
+
+    @staticmethod
+    def _build_hub_graph(use_aca=False, cyclic=False, single_line=False):
+        from hola_nano import HolaGraph
+        from hola_nano._core import HolaOpts
+
+        g = HolaGraph()
+        hub = g.add_node(60, 60, label="hub")
+        leaves = [g.add_node(30, 30, label=f"leaf{i}") for i in range(6)]
+        for leaf in leaves:
+            g.connect(hub, leaf)
+        if cyclic:
+            g.connect(leaves[0], leaves[1])
+            g.connect(leaves[2], leaves[3])
+        opts = HolaOpts()
+        opts.useACAforLinks = use_aca
+        opts.singleLinePerSide = single_line
+        g.layout(opts)
+        return g, hub
+
+    @pytest.mark.parametrize("use_aca", [False, True])
+    @pytest.mark.parametrize("cyclic", [False, True])
+    def test_layout_single_line_per_side(self, use_aca, cyclic):
+        parallel, hub_parallel = self._build_hub_graph(use_aca, cyclic, False)
+        parallel_lines, _ = self._hub_lines(parallel, hub_parallel)
+        assert len(parallel_lines) == 6
+
+        single, hub_single = self._build_hub_graph(use_aca, cyclic, True)
+        single_lines, single_sides = self._hub_lines(single, hub_single)
+        assert len(single_lines) == len(single_sides)
+        assert len(single_lines) < len(parallel_lines)
+
+        parallel_positions = {n.label: (n.x, n.y) for n in parallel.nodes}
+        single_positions = {n.label: (n.x, n.y) for n in single.nodes}
+        assert parallel_positions.keys() == single_positions.keys()
+        for label, (px, py) in parallel_positions.items():
+            sx, sy = single_positions[label]
+            assert px == pytest.approx(sx, abs=1e-3), label
+            assert py == pytest.approx(sy, abs=1e-3), label
+
+    def test_route_honors_single_line_per_side(self):
+        from hola_nano._core import HolaOpts
+
+        g, hub = self._build_hub_graph(use_aca=False, cyclic=True, single_line=False)
+        parallel_lines, _ = self._hub_lines(g, hub)
+        assert len(parallel_lines) == 6
+
+        opts = HolaOpts()
+        opts.singleLinePerSide = True
+        g.route(opts=opts)
+        lines, sides = self._hub_lines(g, hub)
+        assert len(lines) == len(sides)
+        assert len(lines) < len(parallel_lines)
+
+    @pytest.mark.parametrize(
+        ("node_sep", "padding"),
+        [(0.25, 0.0), (0.25, 0.25), (1.0, 0.0), (1.0, 0.25)],
+    )
+    def test_tree_layout_respects_padded_rank_separation(self, node_sep, padding):
+        from hola_nano import HolaGraph
+        from hola_nano._core import HolaOpts
+
+        g = HolaGraph()
+        sizes = [(20.0, 70.0), (20.0, 100.0), (10.0, 40.0), (10.0, 30.0)]
+        nodes = [g.add_node(width, height) for width, height in sizes]
+        g.connect(nodes[0], nodes[1])
+        g.connect(nodes[2], nodes[3])
+        g.connect(nodes[0], nodes[2])
+        opts = HolaOpts()
+        opts.treeLayoutScalar_nodeSep = node_sep
+        opts.nodePaddingScalar = padding
+        g.layout(opts)
+        self._assert_no_overlap(g)
+
+    def test_sparse_graph_layout_does_not_raise(self):
+        from hola_nano import HolaGraph
+
+        g = HolaGraph()
+        sizes = [(37.0, 35.0), (21.0, 27.0), (33.0, 36.0)]
+        sizes += [(30.0, 37.0), (22.0, 37.0), (33.0, 32.0)]
+        nodes = [g.add_node(width, height) for width, height in sizes]
+        edges = [(2, 4), (0, 4), (4, 5), (2, 5), (0, 1), (3, 5), (0, 3), (2, 3)]
+        for source, target in edges:
+            g.connect(nodes[source], nodes[target])
+        g.layout()
+        self._assert_no_overlap(g)
+
+    def test_repeated_layout_clears_stale_constraints(self):
+        from hola_nano import HolaGraph
+
+        g = HolaGraph()
+        sizes = [
+            (24.808890719782084, 95.28179264406349),
+            (12.670472779478615, 10.806813631150336),
+            (10.126263682805428, 92.02577180876793),
+            (13.941166154031093, 21.865152167213566),
+            (25.61787484736889, 11.12606604578255),
+            (20.166499973996558, 99.46334298710579),
+            (15.242986737038095, 14.459595437399447),
+            (12.769849461403348, 113.06036130413034),
+            (24.459993487209488, 11.70130995992466),
+            (25.8403905720214, 15.72086232485551),
+        ]
+        nodes = [g.add_node(width, height) for width, height in sizes]
+        edges = [
+            (0, 1),
+            (1, 2),
+            (2, 3),
+            (0, 4),
+            (4, 5),
+            (0, 6),
+            (1, 7),
+            (6, 8),
+            (1, 9),
+            (1, 3),
+        ]
+        for source, target in edges:
+            g.connect(nodes[source], nodes[target])
+        g.layout()
+        self._assert_no_overlap(g, tol=1e-3)
+        g.layout()
+        self._assert_no_overlap(g, tol=1e-3)
