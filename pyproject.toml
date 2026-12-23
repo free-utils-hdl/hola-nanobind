@@ -1,0 +1,115 @@
+[project]
+name = "hola-nano"
+version = "0.0.4"
+description = "A nanobind wrapper to adaptagrams HOLA: Human-like Orthogonal Layout Algorithm."
+readme = "README.md"
+authors = [
+    { name = "Shakeeb Alireza", email = "me@example.org" },
+    { name = "geoy", email = "me2@example.org" },
+]
+requires-python = ">=3.10"
+license = "AGPL-3.0-or-later"
+license-files = [
+    "LICENSE",
+    "LICENSE_ADDITIONS.md",
+    "NOTICE",
+    "LICENSES/*.txt",
+    "third-party/*.txt",
+]
+keywords = ["graph", "layout", "hola", "orthogonal", "diagram", "visualization"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: C++",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Scientific/Engineering :: Visualization",
+]
+dependencies = [
+    "nanobind-backend>=1.0.0; sys_platform != 'win32' or platform_machine != 'ARM64' and platform_machine != 'arm64' or python_version >= '3.11'",
+]
+
+[dependency-groups]
+dev = [
+    "matplotlib>=3.5.3",
+    "mypy>=1.4.1",
+    "networkx>=2.6.3",
+    "pytest>=7.4.4",
+    "ruff>=0.1.0",
+    "twine>=6.2.0",
+]
+
+[project.optional-dependencies]
+networkx = ["networkx>=2.6"]
+plot = ["matplotlib>=3.5"]
+all = ["networkx>=2.6", "matplotlib>=3.5"]
+
+[project.urls]
+Homepage = "https://github.com/free-utils-hdl/hola-nanobind"
+Repository = "https://github.com/free-utils-hdl/hola-nanobind"
+Issues = "https://github.com/free-utils-hdl/hola-nanobind/issues"
+
+[build-system]
+requires = ["scikit-build-core>=0.11", "nanobind>=3.1"]
+build-backend = "scikit_build_core.build"
+
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+wheel.install-dir = "hola_nano"
+wheel.packages = ["src/hola_nano"]
+wheel.py-api = "cp310"
+sdist.include = ["/scripts/*", "/LICENSE_ADDITIONS.md", "/RELEASE_CHECKLIST.md", "/NOTICE", "/LICENSES/*", "/third-party/*.txt", "/third-party/adaptagrams/cola/**", "/third-party/adaptagrams/README.md", "/third-party/adaptagrams/Makefile", "/REUSE.toml", "/constraints.txt"]
+sdist.exclude = ["third-party/adaptagrams/.git", "third-party/adaptagrams/.gitignore", "third-party/adaptagrams/.github/**", "third-party/adaptagrams/cmake_uninstall.cmake.in", "third-party/adaptagrams/experimental/**", "third-party/adaptagrams/tools/**"]
+
+[tool.cibuildwheel]
+build = "cp310-*"
+# Windows wheels are built on windows-latest; local MSVC x64 source builds are
+# documented in docs/windows_support.md. MinGW/UCRT64 does not match the MSVC
+# ABI of the official nanobind-backend wheel in split mode.
+skip = "*-manylinux_i686 *-musllinux_* pp*"
+test-extras = "all"
+test-command = "pytest {project}/tests -v --ignore={project}/tests/test_examples.py -o pythonpath="
+test-skip = "*-macosx_arm64 *-macosx_universal2:arm64"
+
+[tool.cibuildwheel.macos]
+archs = ["x86_64", "arm64"]
+
+[tool.cibuildwheel.linux]
+archs = ["x86_64", "aarch64"]
+
+[tool.cibuildwheel.windows]
+# delvewheel repair is performed by the PEP 517 backend wrapper.
+repair-wheel-command = ""
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "build"]
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = true
+warn_unused_configs = true
+ignore_missing_imports = true
+
+[tool.ruff]
+target-version = "py310"
+extend-exclude = ["third-party/adaptagrams"]
+
+[tool.ruff.lint]
+select = [
+  "E4", "E7", "E9", "F", # pycodestyle/pyflakes defaults
+  "B",   # flake8-bugbear
+  "I",   # isort
+  "PGH", # pygrep-hooks
+  "RUF", # Ruff-specific
+  "UP",  # pyupgrade
+]
