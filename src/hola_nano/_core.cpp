@@ -376,6 +376,47 @@ NB_MODULE(_core, m) {
                  &Graph::project),
              "Project onto cola constraints.", nb::arg("opts"),
              nb::arg("dim"), nb::arg("accept"))
+        .def("apply_proj_seq",
+             [](Graph &o, const ColaOptions &a0, ProjSeq &a1) -> bool {
+                 return o.applyProjSeq(a0, a1);
+             },
+             "Attempt to apply the projections given by a ProjSeq object.",
+             nb::arg("opts"), nb::arg("ps"))
+        .def("apply_proj_seq",
+             static_cast<bool (Graph::*)(const ColaOptions &, ProjSeq &, int)>(
+                 &Graph::applyProjSeq),
+             "Attempt to apply the projections given by a ProjSeq object.",
+             nb::arg("opts"), nb::arg("ps"), nb::arg("accept"))
+        .def("update_nodes_from_rects",
+             [](Graph &o) -> void { o.updateNodesFromRects(); },
+             "Update Node positions based on internal vpsc Rectangles.")
+        .def("update_nodes_from_rects",
+             [](Graph &o, const bool &a0) -> void {
+                 o.updateNodesFromRects(a0);
+             },
+             "Update Node positions based on internal vpsc Rectangles.",
+             nb::arg("xAxis"))
+        .def("update_nodes_from_rects",
+             static_cast<void (Graph::*)(bool, bool)>(
+                 &Graph::updateNodesFromRects),
+             "For use with various layout actions, this method asks the Graph "
+             "to update Node positions based on its internal vpsc Rectangles "
+             "that were used in the layout operation.",
+             nb::arg("xAxis"), nb::arg("yAxis"))
+        .def("update_cola_graph_rep", &Graph::updateColaGraphRep,
+             "Refresh, as needed, the data structures necessary for applying "
+             "the methods of libcola to this Graph.",
+             nb::rv_policy::reference_internal)
+        .def("build_root_cluster", &Graph::buildRootCluster,
+             "Build a cola::RootCluster based on the node clusters specified "
+             "in a ColaOptions object.",
+             nb::rv_policy::reference_internal, nb::arg("opts"))
+        .def("get_cola_graph_rep", &Graph::getColaGraphRep,
+             "Access the cola graph rep for this Graph.",
+             nb::rv_policy::reference_internal)
+        .def("get_sep_matrix", &Graph::getSepMatrix,
+             "Access the separation matrix for this Graph.",
+             nb::rv_policy::reference_internal)
         .def("push_node_positions", &Graph::pushNodePositions,
              "Save node positions on internal stack.")
         .def("pop_node_positions", &Graph::popNodePositions,
@@ -504,12 +545,37 @@ NB_MODULE(_core, m) {
         .def("add_padding", &Node::addPadding,
              "Add padding to the node's dimensions.", nb::arg("dw"),
              nb::arg("dh"))
+        .def("update_posn_from_rect", &Node::updatePosnFromRect,
+             "Update the position of this Node to equal that of the given "
+             "Rectangle.",
+             nb::arg("r").none())
+        .def("update_x_coord_from_rect", &Node::updateXCoordFromRect,
+             "Update the x-coordinate of this Node to equal that of the given "
+             "Rectangle.",
+             nb::arg("r").none())
+        .def("update_y_coord_from_rect", &Node::updateYCoordFromRect,
+             "Update the y-coordinate of this Node to equal that of the given "
+             "Rectangle.",
+             nb::arg("r").none())
+        .def("make_libavoid_polygon", &Node::makeLibavoidPolygon,
+             "Build and return a Polygon to represent this Node in libavoid.")
         .def("is_root", &Node::isRoot,
              "Check whether this Node has been marked as being a root -- "
              "useful when working with trees, and can be safely ignored when "
              "working with other sorts of graphs.")
         .def("set_is_root", &Node::setIsRoot,
              "Say whether this Node is a root.", nb::arg("isRoot"))
+        .def("lies_opposite_segment",
+             [](Node &o, const LineSegment &a0) -> bool {
+                 return o.liesOppositeSegment(a0);
+             },
+             "Check whether this Node lies opposite a LineSegment.",
+             nb::arg("seg"))
+        .def("lies_opposite_segment",
+             static_cast<bool (Node::*)(const LineSegment &, bool)>(
+                 &Node::liesOppositeSegment),
+             "Check whether this Node lies opposite a LineSegment.",
+             nb::arg("seg"), nb::arg("openInterval"))
         .def("__repr__",
              [](const Node &n) {
                  auto dims = n.getDimensions();
@@ -622,6 +688,40 @@ NB_MODULE(_core, m) {
         .def_rw("nodeClusters", &ColaOptions::nodeClusters)
         .def_rw("eLengths", &ColaOptions::eLengths);
 
+    nb::class_<ColaGraphRep>(m, "ColaGraphRep",
+                             "Bundles those data structures required in order "
+                             "to represent a Graph in libcola, and to map "
+                             "information between the libcola and libdialect "
+                             "representations.")
+        .def(nb::init<const ColaGraphRep &>())
+        .def(nb::init<>())
+        .def_rw("rs", &ColaGraphRep::rs)
+        .def_rw("es", &ColaGraphRep::es)
+        .def_rw("id2ix", &ColaGraphRep::id2ix)
+        .def_rw("ix2id", &ColaGraphRep::ix2id)
+        .def("assign",
+             static_cast<ColaGraphRep &(ColaGraphRep::*)(
+                 const ColaGraphRep &)>(&ColaGraphRep::operator=),
+             "Copy-assignment operator.", nb::rv_policy::automatic,
+             nb::arg("other"));
+
+    nb::class_<NodeIdCmp>(m, "NodeIdCmp",
+                          "Useful for set operations on Node lookups.")
+        .def(nb::init<>())
+        .def("__call__",
+             static_cast<bool (NodeIdCmp::*)(
+                 unsigned int,
+                 const std::pair<unsigned int, Node_SP> &) const>(
+                 &NodeIdCmp::operator()),
+             "Compare a node ID with a (id, node) pair.", nb::arg("i"),
+             nb::arg("p"))
+        .def("__call__",
+             static_cast<bool (NodeIdCmp::*)(
+                 const std::pair<unsigned int, Node_SP> &,
+                 unsigned int) const>(&NodeIdCmp::operator()),
+             "Compare a (id, node) pair with a node ID.", nb::arg("p"),
+             nb::arg("i"));
+
     nb::class_<HolaOpts>(m, "HolaOpts",
                          "Configuration options for the HOLA layout "
                          "algorithm.")
@@ -658,6 +758,529 @@ NB_MODULE(_core, m) {
         .def_rw("preferredAspectRatio", &HolaOpts::preferredAspectRatio)
         .def_rw("preferredTreeGrowthDir", &HolaOpts::preferredTreeGrowthDir)
         .def_rw("putUlcAtOrigin", &HolaOpts::putUlcAtOrigin);
+
+    //------------------------------------------------------------------------
+    // libdialect/trees.h
+
+    nb::class_<Tree>(m, "Tree")
+        .def("__init__",
+             [](Tree *self, Graph &G, Node &root) {
+                 new (self) Tree(shared_or_recover(G),
+                                 shared_or_recover(root));
+             },
+             nb::arg("G"), nb::arg("root"))
+        .def(nb::init<const Tree &>())
+        .def("symmetricLayout",
+             [](Tree &o, const CardinalDir &a0, const double &a1,
+                const double &a2) -> void { o.symmetricLayout(a0, a1, a2); },
+             "Apply the Symmetric Layout algorithm.", nb::arg("growthDir"),
+             nb::arg("nodeSep"), nb::arg("rankSep"))
+        .def("symmetricLayout",
+             static_cast<void (Tree::*)(CardinalDir, double, double, bool)>(
+                 &Tree::symmetricLayout),
+             "Apply the Symmetric Layout algorithm of Manning & Atallah.",
+             nb::arg("growthDir"), nb::arg("nodeSep"), nb::arg("rankSep"),
+             nb::arg("convexOrdering"))
+        .def("flip", static_cast<void (Tree::*)()>(&Tree::flip),
+             "Flip the tree's layout over the axis running through the root "
+             "node and aligned with the growth direction.")
+        .def("translate", static_cast<void (Tree::*)(Avoid::Point)>(
+                              &Tree::translate),
+             "Translate the tree's layout by a given vector.", nb::arg("vect"))
+        .def("rotate",
+             static_cast<void (Tree::*)(CardinalDir)>(&Tree::rotate),
+             "Rotate the tree's layout to attain a desired growth direction.",
+             nb::arg("dg"))
+        .def("rotateGrowthDirCW",
+             static_cast<void (Tree::*)(unsigned int)>(
+                 &Tree::rotateGrowthDirCW),
+             "Do not rotate the layout, but simply update the Tree's growth "
+             "direction by rotating clockwise.",
+             nb::arg("quarterTurns"))
+        .def("underlyingGraph",
+             [](Tree &o) -> Graph_SP {
+                 return adopt_shared(o.underlyingGraph());
+             },
+             "Access the Tree's underlying Graph.")
+        .def("getRootNode",
+             [](Tree &o) -> Node_SP {
+                 return adopt_shared(o.getRootNode());
+             },
+             "Access the Tree's root Node.")
+        .def("repr", static_cast<std::string (Tree::*)() const>(&Tree::repr),
+             "Write a string representation of this Tree. Useful for "
+             "debugging.")
+        .def("getRootNodeID",
+             static_cast<id_type (Tree::*)() const>(&Tree::getRootNodeID),
+             "Check the ID of the root node.")
+        .def("isSymmetrical",
+             static_cast<bool (Tree::*)() const>(&Tree::isSymmetrical),
+             "Check whether the layout is symmetrical.")
+        .def("buildRootlessBox",
+             [](Tree &o, CardinalDir growthDir) -> Node_SP {
+                 return adopt_shared(o.buildRootlessBox(growthDir));
+             },
+             "Determine the size of the tree minus the root node, and the "
+             "position relative to the root node.",
+             nb::arg("growthDir"))
+        .def("size", static_cast<size_t (Tree::*)() const>(&Tree::size),
+             "Check how many nodes are in the tree.")
+        .def("addNetworkToRoutingAdapter",
+             [](Tree &o, RoutingAdapter &a0, const TreeRoutingType &a1)
+                 -> void { o.addNetworkToRoutingAdapter(a0, a1); },
+             "Add the nodes and edges of this Tree to a RoutingAdapter.",
+             nb::arg("ra"), nb::arg("trt"))
+        .def("addNetworkToRoutingAdapter",
+             static_cast<void (Tree::*)(RoutingAdapter &, TreeRoutingType,
+                                        Graph_SP)>(
+                 &Tree::addNetworkToRoutingAdapter),
+             "Add the nodes and edges of this Tree to a RoutingAdapter.",
+             nb::arg("ra"), nb::arg("trt"), nb::arg("core").none())
+        .def("addNetwork",
+             static_cast<void (Tree::*)(Graph &, NodesById &, EdgesById &)>(
+                 &Tree::addNetwork),
+             "Add the Nodes and Edges of this tree to a Graph.",
+             nb::arg("G"), nb::arg("treeNodes"), nb::arg("treeEdges"))
+        .def("addConstraints",
+             static_cast<void (Tree::*)(Graph &, bool)>(&Tree::addConstraints),
+             "Set constraints in a given Graph's SepMatrix in order to maintain "
+             "the layout of the tree.",
+             nb::arg("G"), nb::arg("alignRoot"))
+        .def("addBufferNodesAndConstraints",
+             static_cast<void (Tree::*)(Graph &, NodesById &)>(
+                 &Tree::addBufferNodesAndConstraints),
+             "Add buffer nodes to help keep separation between the nodes of "
+             "the tree and the remainder of the given graph G.",
+             nb::arg("G"), nb::arg("bufferNodes"));
+
+    //------------------------------------------------------------------------
+    // libdialect/aca.h
+
+    nb::class_<ACALayout>(m, "ACALayout",
+                          "Implements the Adaptive Constrained Alignment (ACA) "
+                          "algorithm.")
+        .def("__init__",
+             [](ACALayout *self, Graph &G) {
+                 new (self) ACALayout(shared_or_recover(G));
+             },
+             nb::arg("G"))
+        .def(nb::init<const ACALayout &>())
+        .def_rw("aStateBeforeChop", &ACALayout::aStateBeforeChop)
+        .def("createAlignments",
+             static_cast<void (ACALayout::*)()>(&ACALayout::createAlignments),
+             "Creates alignments.")
+        .def("createOneAlignment",
+             static_cast<bool (ACALayout::*)()>(
+                 &ACALayout::createOneAlignment),
+             "Creates one alignment.")
+        .def("layout", static_cast<void (ACALayout::*)()>(&ACALayout::layout),
+             "Do an initial stress-minimising layout, and then create "
+             "alignments.")
+        .def("removeOverlaps",
+             static_cast<void (ACALayout::*)()>(&ACALayout::removeOverlaps),
+             "Do an FD layout with overlap prevention, then stop.")
+        .def("layoutWithCurrentConstraints",
+             static_cast<void (ACALayout::*)()>(
+                 &ACALayout::layoutWithCurrentConstraints),
+             "Run layout with current constraints, and with or without overlap "
+             "prevention, as per the current settings.")
+        .def("updateGraph",
+             static_cast<void (ACALayout::*)()>(&ACALayout::updateGraph),
+             "Update the Graph with the positions and constraints chosen by "
+             "this object.")
+        .def("updateSepMatrix",
+             static_cast<void (ACALayout::*)()>(&ACALayout::updateSepMatrix),
+             "Update the SepMatrix of the Graph on which this ACALayout was "
+             "built (if any).")
+        .def("updateSepMatrix",
+             static_cast<void (ACALayout::*)(SepMatrix &,
+                                            const std::map<size_t, id_type> &)>(
+                 &ACALayout::updateSepMatrix),
+             "Update a given SepMatrix with all the ordered alignment "
+             "constraints generated by this ACA layout.",
+             nb::arg("M"), nb::arg("ix2id"))
+        .def("outputInstanceToSVG",
+             static_cast<void (ACALayout::*)(std::string)>(
+                 &ACALayout::outputInstanceToSVG),
+             "Output an SVG illustration of this layout instance.",
+             nb::arg("filename"))
+        .def("getFDLayout",
+             static_cast<cola::ConstrainedFDLayout *(ACALayout::*)()>(
+                 &ACALayout::getFDLayout),
+             "Access the underlying constrained force-directed layout.",
+             nb::rv_policy::reference_internal)
+        .def("addBendPointPenalty",
+             static_cast<void (ACALayout::*)(bool)>(
+                 &ACALayout::addBendPointPenalty),
+             "Control whether we avoid making bend points.", nb::arg("b"))
+        .def("favourLongEdges",
+             static_cast<void (ACALayout::*)(bool)>(&ACALayout::favourLongEdges),
+             "Prefer long edges instead of ones that are close to aligned.",
+             nb::arg("b"))
+        .def("postponeLeaves",
+             static_cast<void (ACALayout::*)(bool)>(&ACALayout::postponeLeaves),
+             "Say whether alignment of leaf edges should be saved for last.",
+             nb::arg("b"))
+        .def("useNonLeafDegree",
+             static_cast<void (ACALayout::*)(bool)>(
+                 &ACALayout::useNonLeafDegree),
+             "Say whether leaves should be counted when computing node "
+             "degrees.",
+             nb::arg("b"))
+        .def("allAtOnce",
+             static_cast<void (ACALayout::*)(bool)>(&ACALayout::allAtOnce),
+             "Say whether alignment choices should alternate with stress "
+             "minimisation steps.",
+             nb::arg("b"))
+        .def("aggressiveOrdering",
+             static_cast<void (ACALayout::*)(bool)>(
+                 &ACALayout::aggressiveOrdering),
+             "Say whether to consider changing orthogonal ordering of nodes.",
+             nb::arg("b"))
+        .def("setAvoidNodeOverlaps",
+             static_cast<void (ACALayout::*)(bool)>(
+                 &ACALayout::setAvoidNodeOverlaps),
+             "Specifies whether non-overlap constraints should be automatically "
+             "generated between all nodes.",
+             nb::arg("avoidOverlaps"))
+        .def("setNodeAliases",
+             static_cast<void (ACALayout::*)(std::map<int, int>)>(
+                 &ACALayout::setNodeAliases),
+             "Set certain nodes to be used in place of others.",
+             nb::arg("aliases"))
+        .def("setClusterHierarchy",
+             static_cast<void (ACALayout::*)(cola::RootCluster *)>(
+                 &ACALayout::setClusterHierarchy),
+             "Sets the cluster hierarchy of the underlying FDLayout.",
+             nb::arg("rc").none())
+        .def("edgeIsAligned",
+             static_cast<bool (ACALayout::*)(int) const>(
+                 &ACALayout::edgeIsAligned),
+             "Check whether an edge is aligned.", nb::arg("j"))
+        .def("nodesAreAligned",
+             static_cast<bool (ACALayout::*)(int, int) const>(
+                 &ACALayout::nodesAreAligned),
+             "Check whether two nodes are aligned.", nb::arg("i"),
+             nb::arg("j"))
+        .def("layoutPeriod",
+             static_cast<void (ACALayout::*)(unsigned int)>(
+                 &ACALayout::layoutPeriod),
+             "Set the layout period.", nb::arg("p"))
+        .def("doFinalLayout",
+             static_cast<void (ACALayout::*)(bool)>(&ACALayout::doFinalLayout),
+             "Say whether to do a final layout.", nb::arg("b"))
+        .def("initOrdAlign",
+             static_cast<OrderedAlignment *(ACALayout::*)(int, ACASepFlag)
+                             const>(&ACALayout::initOrdAlign),
+             "Initialize an ordered alignment.",
+             nb::rv_policy::reference_internal, nb::arg("j"), nb::arg("sf"))
+        .def("initOrdAlign",
+             [](ACALayout &o, const int &a0, const int &a1,
+                const ACASepFlag &a2) -> OrderedAlignment * {
+                 return o.initOrdAlign(a0, a1, a2);
+             },
+             "Initialize an ordered alignment.",
+             nb::rv_policy::reference_internal, nb::arg("s"), nb::arg("t"),
+             nb::arg("sf"))
+        .def("initOrdAlign",
+             static_cast<OrderedAlignment *(ACALayout::*)(int, int, ACASepFlag,
+                                                           int) const>(
+                 &ACALayout::initOrdAlign),
+             "Initialize an ordered alignment.",
+             nb::rv_policy::reference_internal, nb::arg("s"), nb::arg("t"),
+             nb::arg("sf"), nb::arg("edgeIndex"))
+        .def("mostRecentOA",
+             static_cast<OrderedAlignment *(ACALayout::*)()>(
+                 &ACALayout::mostRecentOA),
+             "Access the most recently created ordered alignment.",
+             nb::rv_policy::reference_internal)
+        .def("writeAlignmentTable",
+             static_cast<std::string (ACALayout::*)() const>(
+                 &ACALayout::writeAlignmentTable),
+             "Write the alignment table.")
+        .def("writeStateForNodeIds",
+             static_cast<std::string (ACALayout::*)(id_type, id_type)>(
+                 &ACALayout::writeStateForNodeIds),
+             "Write the state for two node IDs.", nb::arg("id1"),
+             nb::arg("id2"));
+
+    nb::class_<OrderedAlignment>(m, "OrderedAlignment",
+                                 "Represents an ordered alignment constraint "
+                                 "between nodes.")
+        .def(nb::init<>())
+        .def_rw("af", &OrderedAlignment::af)
+        .def_rw("sf", &OrderedAlignment::sf)
+        .def_rw("dim", &OrderedAlignment::dim)
+        .def_rw("src", &OrderedAlignment::src)
+        .def_rw("tgt", &OrderedAlignment::tgt)
+        .def_rw("offsetSrc", &OrderedAlignment::offsetSrc)
+        .def_rw("offsetTgt", &OrderedAlignment::offsetTgt)
+        .def_rw("edgeIndex", &OrderedAlignment::edgeIndex)
+        .def_rw("penalty", &OrderedAlignment::penalty);
+
+    m.def("sortOrdAlignsByPenalty",
+          static_cast<bool (*)(const OrderedAlignment *,
+                               const OrderedAlignment *)>(
+              &sortOrdAlignsByPenalty),
+          "Compare ordered alignments by penalty.", nb::arg("lhs"),
+          nb::arg("rhs"));
+
+    nb::enum_<Avoid::RouterFlag>(m, "RouterFlag",
+                                 "Connector routing modes used by "
+                                 "Graph.route().")
+        .value("PolyLineRouting", Avoid::PolyLineRouting)
+        .value("OrthogonalRouting", Avoid::OrthogonalRouting);
+
+    nb::enum_<ACAFlag>(m, "ACAFlag", nb::is_arithmetic(),
+                       "Flags for Adaptive Constrained Alignment layout "
+                       "direction.")
+        .value("ACAHORIZ", ACAHORIZ)
+        .value("ACAVERT", ACAVERT)
+        .value("ACADELIB", ACADELIB)
+        .value("ACACONN", ACACONN);
+
+    nb::enum_<ACASepFlag>(m, "ACASepFlag", nb::is_arithmetic(),
+                          "Separation direction flags for Adaptive Constrained "
+                          "Alignment.")
+        .value("ACANOSEP", ACANOSEP)
+        .value("ACANORTH", ACANORTH)
+        .value("ACAEAST", ACAEAST)
+        .value("ACASOUTH", ACASOUTH)
+        .value("ACAWEST", ACAWEST)
+        .value("ACANORTHEAST", ACANORTHEAST)
+        .value("ACASOUTHEAST", ACASOUTHEAST)
+        .value("ACANORTHWEST", ACANORTHWEST)
+        .value("ACASOUTHWEST", ACASOUTHWEST)
+        .value("ACANORTHSOUTH", ACANORTHSOUTH)
+        .value("ACAEASTWEST", ACAEASTWEST)
+        .value("ACANOTNORTH", ACANOTNORTH)
+        .value("ACANOTEAST", ACANOTEAST)
+        .value("ACANOTSOUTH", ACANOTSOUTH)
+        .value("ACANOTWEST", ACANOTWEST)
+        .value("ACAALLSEP", ACAALLSEP);
+
+    m.def("negateSepFlag", &negateSepFlag,
+          "Negate a separation direction flag.", nb::arg("sf"));
+    m.def("sepToAlignFlag", &sepToAlignFlag,
+          "Convert a separation direction flag to an alignment flag.",
+          nb::arg("sf"));
+    m.def("perpAlignFlag", &perpAlignFlag,
+          "Return the perpendicular alignment flag.", nb::arg("af"));
+    m.def("vectorToSepFlag", &vectorToSepFlag,
+          "Convert a vector to a separation direction flag.", nb::arg("dx"),
+          nb::arg("dy"));
+    m.def("propsedSepConflictsWithExistingPosition",
+          &propsedSepConflictsWithExistingPosition,
+          "Check whether a proposed separation conflicts with an existing "
+          "position.",
+          nb::arg("pro"), nb::arg("ex"));
+
+    //------------------------------------------------------------------------
+    // libdialect/constraints.h
+
+    nb::class_<cola::CompoundConstraint>(
+        m, "CompoundConstraint",
+        "An abstract base class for all high-level compound constraints.")
+        .def("updatePosition",
+             static_cast<void (cola::CompoundConstraint::*)(vpsc::Dim)>(
+                 &cola::CompoundConstraint::updatePosition),
+             "Implemented by the compound constraint to send position "
+             "information back to the interface.",
+             nb::arg("dim"))
+        .def("toString",
+             static_cast<std::string (cola::CompoundConstraint::*)() const>(
+                 &cola::CompoundConstraint::toString),
+             "Returns a textual description of the compound constraint.")
+        .def("dimension",
+             static_cast<vpsc::Dim (cola::CompoundConstraint::*)() const>(
+                 &cola::CompoundConstraint::dimension),
+             "Return the primary dimension of this constraint.")
+        .def("priority",
+             static_cast<unsigned int (cola::CompoundConstraint::*)() const>(
+                 &cola::CompoundConstraint::priority),
+             "Return the priority of this constraint.")
+        .def("updateVarIDsWithMapping",
+             [](cola::CompoundConstraint &o,
+                const cola::VariableIDMap &a0) -> void {
+                 o.updateVarIDsWithMapping(a0);
+             },
+             "Update variable IDs with a mapping.", nb::arg("idMap"))
+        .def("updateVarIDsWithMapping",
+             static_cast<void (cola::CompoundConstraint::*)(
+                 const cola::VariableIDMap &, bool)>(
+                 &cola::CompoundConstraint::updateVarIDsWithMapping),
+             "Update variable IDs with a mapping.", nb::arg("idMap"),
+             nb::arg("forward"))
+        .def("markAllSubConstraintsAsInactive",
+             static_cast<void (cola::CompoundConstraint::*)()>(
+                 &cola::CompoundConstraint::markAllSubConstraintsAsInactive),
+             "Mark all sub-constraints as inactive.")
+        .def("subConstraintsRemaining",
+             static_cast<bool (cola::CompoundConstraint::*)() const>(
+                 &cola::CompoundConstraint::subConstraintsRemaining),
+             "Return whether any sub-constraints remain.")
+        .def("markCurrSubConstraintAsActive",
+             static_cast<void (cola::CompoundConstraint::*)(const bool)>(
+                 &cola::CompoundConstraint::markCurrSubConstraintAsActive),
+             "Mark the current sub-constraint as active.",
+             nb::arg("satisfiable"))
+        .def("printCreationCode",
+             static_cast<void (cola::CompoundConstraint::*)(FILE *) const>(
+                 &cola::CompoundConstraint::printCreationCode),
+             "Print code that would create this constraint.", nb::arg("fp"))
+        .def("shouldCombineSubConstraints",
+             static_cast<bool (cola::CompoundConstraint::*)() const>(
+                 &cola::CompoundConstraint::shouldCombineSubConstraints),
+             "Return whether sub-constraints should be combined.")
+        .def("assign",
+             static_cast<cola::CompoundConstraint &(cola::CompoundConstraint::*)(
+                 const cola::CompoundConstraint &)>(
+                 &cola::CompoundConstraint::operator=),
+             "Copy-assignment operator.", nb::rv_policy::automatic,
+             nb::arg("other"));
+
+    nb::class_<SepMatrix, PySepMatrix, cola::CompoundConstraint>(
+        m, "SepMatrix", "Separation matrix for constraint management.")
+        .def(nb::init<Graph *>(), nb::arg("G"))
+        .def(nb::init<const SepMatrix &>())
+        .def("addSep",
+             static_cast<void (SepMatrix::*)(id_type, id_type, GapType, SepDir,
+                                             SepType, double)>(
+                 &SepMatrix::addSep),
+             "Add a constraint.", nb::arg("id1"), nb::arg("id2"),
+             nb::arg("gt"), nb::arg("sd"), nb::arg("st"), nb::arg("gap"))
+        .def("setCardinalOP",
+             static_cast<void (SepMatrix::*)(id_type, id_type, CardinalDir)>(
+                 &SepMatrix::setCardinalOP),
+             "Set a cardinal overlap-preventing separation.",
+             nb::arg("id1"), nb::arg("id2"), nb::arg("dir"))
+        .def("addFixedRelativeSep",
+             static_cast<void (SepMatrix::*)(id_type, id_type, double,
+                                             double)>(
+                 &SepMatrix::addFixedRelativeSep),
+             "Constrain two Nodes to sit at a fixed separation between their "
+             "centre coordinates.",
+             nb::arg("id1"), nb::arg("id2"), nb::arg("dx"), nb::arg("dy"))
+        .def("addFixedRelativeSep",
+             static_cast<void (SepMatrix::*)(id_type, id_type)>(
+                 &SepMatrix::addFixedRelativeSep),
+             "Constrain two Nodes to sit at their present exact separation.",
+             nb::arg("id1"), nb::arg("id2"))
+        .def("hAlign",
+             static_cast<void (SepMatrix::*)(id_type, id_type)>(
+                 &SepMatrix::hAlign),
+             "Align a pair of nodes horizontally.", nb::arg("id1"),
+             nb::arg("id2"))
+        .def("vAlign",
+             static_cast<void (SepMatrix::*)(id_type, id_type)>(
+                 &SepMatrix::vAlign),
+             "Align a pair of nodes vertically.", nb::arg("id1"),
+             nb::arg("id2"))
+        .def("alignByEquatedCoord",
+             static_cast<void (SepMatrix::*)(id_type, id_type, vpsc::Dim)>(
+                 &SepMatrix::alignByEquatedCoord),
+             "Align a pair of nodes by saying which is the coordinate to be "
+             "equated.",
+             nb::arg("id1"), nb::arg("id2"), nb::arg("eqCoord"))
+        .def("free",
+             static_cast<void (SepMatrix::*)(id_type, id_type)>(
+                 &SepMatrix::free),
+             "Free a pair of Nodes; i.e. remove the SepPair for these Nodes "
+             "completely.",
+             nb::arg("id1"), nb::arg("id2"))
+        .def("clear", static_cast<void (SepMatrix::*)()>(&SepMatrix::clear),
+             "Clear all constraints.")
+        .def("setCorrespondingConstraints",
+             static_cast<void (SepMatrix::*)(SepMatrix &) const>(
+                 &SepMatrix::setCorrespondingConstraints),
+             "Set corresponding constraints in another SepMatrix.",
+             nb::arg("matrix"))
+        .def("setSepPair",
+             static_cast<void (SepMatrix::*)(id_type, id_type, SepPair_SP)>(
+                 &SepMatrix::setSepPair),
+             "Set a SepPair directly into another SepMatrix.",
+             nb::arg("id1"), nb::arg("id2"), nb::arg("sp"))
+        .def("transform",
+             static_cast<void (SepMatrix::*)(SepTransform)>(&SepMatrix::transform),
+             "Apply a transformation to all Nodes.", nb::arg("tf"))
+        .def("transformClosedSubset",
+             static_cast<void (SepMatrix::*)(SepTransform,
+                                             const std::set<id_type> &)>(
+                 &SepMatrix::transformClosedSubset),
+             "Apply a transformation to a closed subset of all Nodes.",
+             nb::arg("tf"), nb::arg("ids"))
+        .def("transformOpenSubset",
+             static_cast<void (SepMatrix::*)(SepTransform,
+                                             const std::set<id_type> &)>(
+                 &SepMatrix::transformOpenSubset),
+             "Apply a transformation to an open subset of all Nodes.",
+             nb::arg("tf"), nb::arg("ids"))
+        .def("removeNode",
+             static_cast<void (SepMatrix::*)(id_type)>(&SepMatrix::removeNode),
+             "Remove all records for the Node of given ID.", nb::arg("id"))
+        .def("removeNodes",
+             static_cast<void (SepMatrix::*)(const NodesById &)>(
+                 &SepMatrix::removeNodes),
+             "Remove all records for the given Nodes.", nb::arg("nodes"))
+        .def("getCardinalDir",
+             static_cast<CardinalDir (SepMatrix::*)(id_type, id_type) const>(
+                 &SepMatrix::getCardinalDir),
+             "Get the cardinal direction of the separation between two Nodes.",
+             nb::arg("id1"), nb::arg("id2"))
+        .def("getAlignedSets",
+             static_cast<void (SepMatrix::*)(
+                 std::map<id_type, std::set<id_type>> &,
+                 std::map<id_type, std::set<id_type>> &) const>(
+                 &SepMatrix::getAlignedSets),
+             "Determine which sets of nodes are aligned with one another.",
+             nb::arg("hSets"), nb::arg("vSets"))
+        .def("areHAligned",
+             static_cast<bool (SepMatrix::*)(id_type, id_type) const>(
+                 &SepMatrix::areHAligned),
+             "Check whether two nodes are horizontally aligned.", nb::arg("id1"),
+             nb::arg("id2"))
+        .def("areVAligned",
+             static_cast<bool (SepMatrix::*)(id_type, id_type) const>(
+                 &SepMatrix::areVAligned),
+             "Check whether two nodes are vertically aligned.", nb::arg("id1"),
+             nb::arg("id2"))
+        .def("writeTglf",
+             static_cast<std::string (SepMatrix::*)(
+                 std::map<id_type, unsigned>) const>(&SepMatrix::writeTglf),
+             "Write a representation of all constraints in the format of the "
+             "SEPCO'S section of the TGLF file format.",
+             nb::arg("id2ext"))
+        .def("setGraph",
+             static_cast<void (SepMatrix::*)(Graph *)>(&SepMatrix::setGraph),
+             "Set the related Graph.", nb::arg("G").none())
+        .def("getGraph",
+             static_cast<Graph *(SepMatrix::*)()>(&SepMatrix::getGraph),
+             "Get the Graph.", nb::rv_policy::reference_internal)
+        .def("roundGapsUpward",
+             static_cast<void (SepMatrix::*)()>(&SepMatrix::roundGapsUpward),
+             "Round gaps up to next largest integer.")
+        .def("setExtraBdryGap",
+             static_cast<void (SepMatrix::*)(double)>(&SepMatrix::setExtraBdryGap),
+             "Set a global value to be added onto the gap value for all "
+             "GapType::BDRY constraints.",
+             nb::arg("extraBdryGap"))
+        .def("getExtraBdryGap",
+             static_cast<double (SepMatrix::*)() const>(
+                 &SepMatrix::getExtraBdryGap),
+             "Get the extra boundary gap.")
+        .def("toString",
+             static_cast<std::string (SepMatrix::*)() const>(
+                 &SepMatrix::toString),
+             "Returns a textual description.")
+        .def("markAllSubConstraintsAsInactive",
+             static_cast<void (SepMatrix::*)()>(
+                 &SepMatrix::markAllSubConstraintsAsInactive),
+             "Mark all sub-constraints as inactive.")
+        .def("assign",
+             static_cast<SepMatrix &(SepMatrix::*)(const SepMatrix &)>(
+                 &SepMatrix::operator=),
+             "Copy-assignment operator.", nb::rv_policy::automatic,
+             nb::arg("other"));
 
     //------------------------------------------------------------------------
     // libavoid/geomtypes.h

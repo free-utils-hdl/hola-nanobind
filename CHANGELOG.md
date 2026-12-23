@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Low-level bindings for `Graph`, `Node`, `Edge`, `HolaOpts`, `ColaOptions`
-  and `avoid` geometry types.
+- Low-level bindings for `Graph`, `Node`, `Edge`, `HolaOpts`, `ColaOptions`,
+  `avoid` geometry types, and tree/ACA/constraint APIs.
 - Type stubs (`_core.pyi`, `py.typed`) and expanded test suite.
 
 ### Changed

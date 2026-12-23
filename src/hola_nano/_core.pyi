@@ -22,6 +22,11 @@ def do_hola(graph: Graph, opts: HolaOpts | None = None) -> None:
 
 version_info: tuple[int, int, int]
 
+class RouterFlag:
+    """Connector routing modes used by Graph.route()."""
+
+    PolyLineRouting: RouterFlag
+    OrthogonalRouting: RouterFlag
 
 
 
@@ -101,6 +106,9 @@ class Graph:
     def project(self, opts: ColaOptions, dim: int, accept: int = ...) -> int: ...
 
     # Node position management
+    def update_nodes_from_rects(
+        self, xAxis: bool = True, yAxis: bool = True
+    ) -> None: ...
     def push_node_positions(self) -> None: ...
     def pop_node_positions(self) -> None: ...
 
@@ -112,6 +120,7 @@ class Graph:
     # Routing
 
     # Constraints
+    def get_sep_matrix(self) -> SepMatrix: ...
 
 class Node:
     """A node (vertex) in the graph."""
@@ -317,8 +326,146 @@ class ColaOptions:
 
     def __init__(self) -> None: ...
 
+class Tree:
+    """A tree structure for hierarchical layout."""
 
+    def __init__(self, G: Graph, root: Node) -> None: ...
+    def symmetricLayout(
+        self,
+        growthDir: int,
+        nodeSep: float,
+        rankSep: float,
+        convexOrdering: bool = False,
+    ) -> None:
+        """Apply the Symmetric Layout algorithm."""
+        ...
 
+    def flip(self) -> None:
+        """Flip the tree's layout over the axis running through the root node."""
+        ...
+
+    def translate(self, vect: avoid.Point) -> None:
+        """Translate the tree's layout by a given vector."""
+        ...
+
+    def rotate(self, dg: int) -> None:
+        """Rotate the tree's layout to attain a desired growth direction."""
+        ...
+
+    def underlyingGraph(self) -> Graph:
+        """Access the Tree's underlying Graph."""
+        ...
+
+    def getRootNode(self) -> Node:
+        """Access the Tree's root Node."""
+        ...
+
+    def getRootNodeID(self) -> int:
+        """Check the ID of the root node."""
+        ...
+
+    def isSymmetrical(self) -> bool:
+        """Check whether the layout is symmetrical."""
+        ...
+
+    def size(self) -> int:
+        """Check how many nodes are in the tree."""
+        ...
+
+    def repr(self) -> str:
+        """Write a string representation of this Tree."""
+        ...
+
+class ACALayout:
+    """Implements the Adaptive Constrained Alignment (ACA) algorithm."""
+
+    def __init__(self, G: Graph) -> None: ...
+    def createAlignments(self) -> None:
+        """Creates alignments greedily until any further would create edge overlaps."""
+        ...
+
+    def createOneAlignment(self) -> bool:
+        """Creates one alignment and returns True if a new alignment was created."""
+        ...
+
+    def layout(self) -> None:
+        """Do an initial stress-minimising layout, then create alignments."""
+        ...
+
+    def removeOverlaps(self) -> None:
+        """Do an FD layout with overlap prevention, then stop."""
+        ...
+
+    def layoutWithCurrentConstraints(self) -> None:
+        """Run layout with current constraints."""
+        ...
+
+    def updateGraph(self) -> None:
+        """Update the Graph with positions and constraints."""
+        ...
+
+    def addBendPointPenalty(self, b: bool) -> None:
+        """Control whether we avoid making bend points."""
+        ...
+
+    def favourLongEdges(self, b: bool) -> None:
+        """Prefer long edges instead of ones that are close to aligned."""
+        ...
+
+    def postponeLeaves(self, b: bool) -> None:
+        """Say whether alignment of leaf edges should be saved for last."""
+        ...
+
+    def allAtOnce(self, b: bool) -> None:
+        """Say whether alignment choices should alternate with stress minimisation."""
+        ...
+
+    def aggressiveOrdering(self, b: bool) -> None:
+        """Say whether to consider changing orthogonal ordering of nodes."""
+        ...
+
+    def setAvoidNodeOverlaps(self, avoidOverlaps: bool) -> None:
+        """Specifies whether non-overlap constraints should be generated."""
+        ...
+
+class SepMatrix:
+    """Separation matrix for constraint management."""
+
+    def addSep(self, id1: int, id2: int, gt: int, sd: int, st: int, gap: float) -> None:
+        """Add a constraint."""
+        ...
+
+    def hAlign(self, id1: int, id2: int) -> None:
+        """Align a pair of nodes horizontally."""
+        ...
+
+    def vAlign(self, id1: int, id2: int) -> None:
+        """Align a pair of nodes vertically."""
+        ...
+
+    def free(self, id1: int, id2: int) -> None:
+        """Free a pair of Nodes; remove the SepPair completely."""
+        ...
+
+    def clear(self) -> None:
+        """Clear all constraints."""
+        ...
+
+    def removeNode(self, id: int) -> None:
+        """Remove all records for the Node of given ID."""
+        ...
+
+    def areHAligned(self, id1: int, id2: int) -> bool:
+        """Check whether two nodes are horizontally aligned."""
+        ...
+
+    def areVAligned(self, id1: int, id2: int) -> bool:
+        """Check whether two nodes are vertically aligned."""
+        ...
+
+    def toString(self) -> str:
+        """Returns a textual description."""
+        ...
 
 # Submodule for libavoid geometric types
 class avoid:

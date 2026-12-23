@@ -414,6 +414,66 @@ class TestBoundingBox:
 # =============================================================================
 
 
+class TestAvoidSubmodule:
+    """Tests for the avoid submodule."""
+
+    def test_point_creation(self):
+        """Test Point creation."""
+        from hola_nano._core import avoid
+
+        p = avoid.Point(10.0, 20.0)
+        assert p.x == 10.0, "Point x should be 10.0"
+        assert p.y == 20.0, "Point y should be 20.0"
+
+    def test_point_default(self):
+        """Test Point default constructor."""
+        from hola_nano._core import avoid
+
+        p = avoid.Point()
+        assert p.x == 0.0, "default Point x should be 0.0"
+        assert p.y == 0.0, "default Point y should be 0.0"
+
+    def test_point_equality(self):
+        """Test Point equality comparison."""
+        from hola_nano._core import avoid
+
+        p1 = avoid.Point(10.0, 20.0)
+        p2 = avoid.Point(10.0, 20.0)
+        p3 = avoid.Point(10.0, 30.0)
+        assert p1 == p2, "equal points should compare equal"
+        assert p1 != p3, "different points should compare not equal"
+
+    def test_point_arithmetic(self):
+        """Test Point arithmetic operations."""
+        from hola_nano._core import avoid
+
+        p1 = avoid.Point(10.0, 20.0)
+        p2 = avoid.Point(5.0, 10.0)
+
+        p_add = p1 + p2
+        assert p_add.x == 15.0, "point addition x should be 15.0"
+        assert p_add.y == 30.0, "point addition y should be 30.0"
+
+        p_sub = p1 - p2
+        assert p_sub.x == 5.0, "point subtraction x should be 5.0"
+        assert p_sub.y == 10.0, "point subtraction y should be 10.0"
+
+    def test_box_creation(self):
+        """Test Box creation."""
+        from hola_nano._core import avoid
+
+        b = avoid.Box()
+        assert hasattr(b, "min"), "Box should have min attribute"
+        assert hasattr(b, "max"), "Box should have max attribute"
+
+    def test_rectangle_creation(self):
+        """Test Rectangle creation."""
+        from hola_nano._core import avoid
+
+        tl = avoid.Point(0.0, 0.0)
+        br = avoid.Point(100.0, 50.0)
+        rect = avoid.Rectangle(tl, br)
+        assert rect.size() == 4  # Rectangle has 4 corners
 
 
 # =============================================================================
