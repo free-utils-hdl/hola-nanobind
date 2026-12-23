@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI source test matrices and wheel builds covering Linux x86_64/aarch64,
   macOS Intel/ARM64, Windows x86_64 and Windows ARM64 (abi3 plus Python 3.10
   linked wheel), with optional wheel tests and PyPI trusted-publishing release.
+- Project documentation: README API and usage guide, Windows build notes,
+  disconnected-graph design note and contributing guidelines.
 
 ### Changed
 
@@ -54,6 +56,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Uses libdialect's `doHOLAComponents`, `NodeEdgeLookupGuard` and
   `placeNewNode`; disconnected and cyclic graphs are laid out safely and node
   degrees remain consistent after layout.
+- Updated the pinned `adaptagrams` submodule to `b6d5a4ea` (rebuilt `aksem`
+  branch, Adaptagrams 3.0.0, including the strict compiler-warning baseline,
+  GCC 14 `-Warray-bounds` compatibility, HOLA tree rank spacing fitted to
+  padded nodes, `HolaOpts.singleLinePerSide`, sparse HOLA planarisation fix
+  and stale-constraint cleanup between repeated layouts).
 
 ### Fixed
 
