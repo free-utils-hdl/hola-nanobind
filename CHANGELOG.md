@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Linked mode remains opt-in for native Windows ARM64 Python 3.10 and explicit
   MinGW/UCRT64 builds.
 - Requires Python 3.10 or later.
+- Windows wheels automatically run `delvewheel repair` through the PEP 517
+  backend so `MSVCP140.dll` is vendored into `hola_nano.libs`; MSVC, Linux and
+  macOS builds strip unused symbols and export only the Python module entry
+  point.
 - Uses libdialect's `doHOLAComponents`, `NodeEdgeLookupGuard` and
   `placeNewNode`; disconnected and cyclic graphs are laid out safely and node
   degrees remain consistent after layout.
