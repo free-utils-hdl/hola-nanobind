@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Low-level routing helpers: `edge_route_points(graph)`,
   `Edge.get_route_points()` and the experimental `libavoid_rect_route()`.
 - `hola_nano.utils` with validation helpers, `GraphBuilder`, layout option
-  presets and NetworkX conversion.
+  presets, NetworkX conversion and JSON serialization.
 - Type stubs (`_core.pyi`, `py.typed`) and expanded test suite.
 
 ### Changed

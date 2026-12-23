@@ -854,6 +854,139 @@ class TestHolaGraphUtils:
 # =============================================================================
 
 
+class TestJSONImportExport:
+    """Tests for JSON import/export functionality."""
+
+    def test_to_json_basic(self):
+        """Test basic JSON export."""
+        import json
+
+        from hola_nano import utils as pu
+
+        g = Graph()
+        n1 = Node.allocate(10.0, 20.0)
+        n2 = Node.allocate(15.0, 25.0)
+        g.add_node(n1)
+        g.add_node(n2)
+        g.add_edge(n1, n2)
+
+        json_str = pu.to_json(g)
+        data = json.loads(json_str)
+
+        assert "nodes" in data, "JSON should contain nodes key"
+        assert "edges" in data, "JSON should contain edges key"
+        assert "metadata" in data, "JSON should contain metadata key"
+        assert len(data["nodes"]) == 2, "JSON should contain 2 nodes"
+        assert len(data["edges"]) == 1, "JSON should contain 1 edge"
+
+    def test_to_json_node_data(self):
+        """Test that JSON export includes correct node data."""
+        import json
+
+        from hola_nano import utils as pu
+
+        g = Graph()
+        n = Node.allocate(100.0, 200.0, 30.0, 40.0)  # x, y, w, h
+        g.add_node(n)
+
+        json_str = pu.to_json(g)
+        data = json.loads(json_str)
+
+        node_data = data["nodes"][0]
+        assert node_data["width"] == 30.0, "node width should be 30.0"
+        assert node_data["height"] == 40.0, "node height should be 40.0"
+        assert "x" in node_data, "node should have x coordinate"
+        assert "y" in node_data, "node should have y coordinate"
+
+    def test_from_json_basic(self):
+        """Test basic JSON import."""
+        from hola_nano import utils as pu
+
+        json_str = """{
+            "nodes": [
+                {"id": 0, "x": 10, "y": 20, "width": 30, "height": 40},
+                {"id": 1, "x": 50, "y": 60, "width": 30, "height": 40}
+            ],
+            "edges": [
+                {"source": 0, "target": 1}
+            ]
+        }"""
+
+        g = pu.from_json(json_str)
+        assert g.get_num_nodes() == 2, "imported graph should have 2 nodes"
+        assert g.get_num_edges() == 1, "imported graph should have 1 edge"
+
+    def test_from_json_positions(self):
+        """Test that JSON import sets positions correctly."""
+        from hola_nano import utils as pu
+
+        json_str = """{
+            "nodes": [
+                {"id": 0, "x": 100.0, "y": 200.0, "width": 30, "height": 40}
+            ],
+            "edges": []
+        }"""
+
+        g = pu.from_json(json_str, apply_positions=True)
+        nodes = g.get_nodes()
+        assert len(nodes) == 1, "should import 1 node"
+        centre = nodes[0].get_centre()
+        assert centre.x == 100.0, "imported node x should be 100.0"
+        assert centre.y == 200.0, "imported node y should be 200.0"
+
+    def test_json_roundtrip(self):
+        """Test JSON export/import roundtrip."""
+        from hola_nano import utils as pu
+
+        # Create original graph
+        g1 = Graph()
+        n1 = Node.allocate(0.0, 0.0, 10.0, 20.0)
+        n2 = Node.allocate(100.0, 100.0, 15.0, 25.0)
+        g1.add_node(n1)
+        g1.add_node(n2)
+        g1.add_edge(n1, n2)
+
+        # Export and re-import
+        json_str = pu.to_json(g1)
+        g2 = pu.from_json(json_str)
+
+        assert g2.get_num_nodes() == g1.get_num_nodes(), (
+            "node count should match after roundtrip"
+        )
+        assert g2.get_num_edges() == g1.get_num_edges(), (
+            "edge count should match after roundtrip"
+        )
+
+    def test_save_and_load_json(self):
+        """Test save_json and load_json functions."""
+        import tempfile
+
+        from hola_nano import utils as pu
+
+        g1 = Graph()
+        n1 = Node.allocate(10.0, 20.0)
+        n2 = Node.allocate(15.0, 25.0)
+        g1.add_node(n1)
+        g1.add_node(n2)
+        g1.add_edge(n1, n2)
+
+        with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as f:
+            temp_path = f.name
+
+        try:
+            pu.save_json(g1, temp_path)
+            g2 = pu.load_json(temp_path)
+            assert g2.get_num_nodes() == 2, "loaded graph should have 2 nodes"
+            assert g2.get_num_edges() == 1, "loaded graph should have 1 edge"
+        finally:
+            os.unlink(temp_path)
+
+    def test_from_json_missing_nodes_field(self):
+        """Test from_json with invalid JSON data."""
+        from hola_nano import utils as pu
+
+        with pytest.raises(ValueError):
+            pu.from_json('{"edges": []}')
 
 
 # =============================================================================
@@ -1001,7 +1134,35 @@ class TestInputValidation:
         with pytest.raises(ValueError, match="width must be positive"):
             pu.create_graph(((0.0, 10.0), (20.0, 20.0)))
 
+    def test_from_json_validates_dimensions(self):
+        """Test from_json validates node dimensions."""
+        from hola_nano import utils as pu
 
+        json_str = """{
+            "nodes": [
+                {"id": 0, "x": 10, "y": 20, "width": 0, "height": 40}
+            ],
+            "edges": []
+        }"""
+
+        with pytest.raises(ValueError, match="width must be positive"):
+            pu.from_json(json_str)
+
+    def test_load_json_validates_extension(self):
+        """Test load_json validates file extension."""
+        import tempfile
+
+        from hola_nano import utils as pu
+
+        with tempfile.NamedTemporaryFile(suffix=".txt", delete=False) as f:
+            f.write(b'{"nodes": [], "edges": []}')
+            temp_path = f.name
+
+        try:
+            with pytest.raises(ValueError, match=r"Expected \.json file"):
+                pu.load_json(temp_path)
+        finally:
+            os.unlink(temp_path)
 
 
 # =============================================================================
