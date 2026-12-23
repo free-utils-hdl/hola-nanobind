@@ -408,12 +408,220 @@ def spacious_layout_opts() -> _core.HolaOpts:
 # =============================================================================
 
 
+def to_networkx(graph: Graph, include_positions: bool = True):
+    """Convert a hola_nano Graph to a NetworkX graph.
+
+    Requires networkx to be installed.
+
+    Args:
+        graph: The hola_nano Graph to convert.
+        include_positions: If True, include node positions as 'pos' attribute.
+
+    Returns:
+        A networkx.Graph with nodes and edges from the hola_nano graph.
+
+    Raises:
+        ImportError: If networkx is not installed.
+
+    Example:
+        >>> import hola_nano_utils as pu
+        >>> g = pu.load_graph("graph.tglf")
+        >>> do_hola(g)
+        >>> nx_graph = pu.to_networkx(g)
+        >>> import matplotlib.pyplot as plt
+        >>> import networkx as nx
+        >>> nx.draw(nx_graph, pos=nx.get_node_attributes(nx_graph, 'pos'))
+    """
+    try:
+        import networkx as nx
+    except ImportError as err:
+        raise ImportError(
+            "NetworkX is required for this function. "
+            "Install it with: pip install networkx"
+        ) from err
+
+    G = nx.Graph()
+
+    # Add nodes with attributes
+    for node in graph.get_nodes():
+        node_id = node.id
+        dims = node.get_dimensions()
+        centre = node.get_centre()
+
+        node_attrs: dict[str, Any] = {
+            "width": dims[0],
+            "height": dims[1],
+        }
+
+        if include_positions:
+            node_attrs["pos"] = (centre.x, centre.y)
+
+        G.add_node(node_id, **node_attrs)
+
+    # Add edges - we need to infer edges from node connections
+    # This requires iterating over nodes and their edges
+    # Since Edge iteration isn't directly exposed, we use TGLF parsing
+    tglf = graph.to_tglf()
+    _parse_tglf_edges(G, tglf)
+
+    return G
 
 
+def _parse_tglf_edges(nx_graph, tglf_content: str) -> None:
+    """Parse edges from TGLF content and add to NetworkX graph.
+
+    TGLF format has nodes first, then edges after a '#' separator,
+    or can have explicit EDGES section.
+
+    Args:
+        nx_graph: NetworkX graph to add edges to.
+        tglf_content: TGLF file content as string.
+    """
+    in_edges_section = False
+    for line in tglf_content.split("\n"):
+        line = line.strip()
+        # Handle explicit EDGES section or '#' separator
+        if line == "EDGES" or line == "#":
+            in_edges_section = True
+            continue
+        if line.startswith("SEPCO") or line.startswith("CLUSTERS"):
+            in_edges_section = False
+            continue
+        if in_edges_section and line and not line.startswith("#"):
+            parts = line.split()
+            if len(parts) >= 2:
+                try:
+                    src = int(parts[0])
+                    dst = int(parts[1])
+                    nx_graph.add_edge(src, dst)
+                except ValueError:
+                    continue
 
 
+def from_networkx(
+    nx_graph,
+    node_width: float = 20.0,
+    node_height: float = 20.0,
+    use_positions: bool = True,
+) -> Graph:
+    """Create a hola_nano Graph from a NetworkX graph.
+
+    Requires networkx to be installed.
+
+    Args:
+        nx_graph: A NetworkX graph.
+        node_width: Default width for nodes (must be positive).
+        node_height: Default height for nodes (must be positive).
+        use_positions: If True, use 'pos' attribute from nodes if available.
+
+    Returns:
+        A hola_nano Graph with the same structure.
+
+    Raises:
+        ImportError: If networkx is not installed.
+        ValueError: If node dimensions are not positive.
+
+    Example:
+        >>> import networkx as nx
+        >>> import hola_nano_utils as pu
+        >>> nx_graph = nx.karate_club_graph()
+        >>> g = pu.from_networkx(nx_graph)
+        >>> do_hola(g)
+    """
+    try:
+        import networkx as nx  # noqa: F401
+    except ImportError as err:
+        raise ImportError(
+            "NetworkX is required for this function. "
+            "Install it with: pip install networkx"
+        ) from err
+
+    # Validate default dimensions
+    validate_dimensions(node_width, node_height, context="from_networkx defaults")
+
+    g = Graph()
+    node_map = {}  # Map from nx node ID to hola_nano Node
+
+    # Add nodes
+    for nx_node in nx_graph.nodes():
+        attrs = nx_graph.nodes[nx_node]
+
+        # Get dimensions from attributes or use defaults
+        w = attrs.get("width", node_width)
+        h = attrs.get("height", node_height)
+        validate_dimensions(w, h, context=f"from_networkx node {nx_node}")
+
+        # Check for position
+        if use_positions and "pos" in attrs:
+            pos = attrs["pos"]
+            node = Node.allocate(pos[0], pos[1], w, h)
+        else:
+            node = Node.allocate(w, h)
+
+        node.set_external_id(
+            int(nx_node)
+            if isinstance(nx_node, (int, float))
+            else hash(nx_node) % (2**31)
+        )
+        g.add_node(node)
+        node_map[nx_node] = node
+
+    # Add edges
+    for src, dst in nx_graph.edges():
+        g.add_edge(node_map[src], node_map[dst])
+
+    return g
 
 
+def layout_networkx(
+    nx_graph,
+    opts: _core.HolaOpts | None = None,
+    node_width: float = 20.0,
+    node_height: float = 20.0,
+) -> dict:
+    """Apply HOLA layout to a NetworkX graph and return positions.
+
+    This is a convenience function that converts to hola_nano, applies layout,
+    and returns the positions in NetworkX-compatible format.
+
+    Args:
+        nx_graph: A NetworkX graph.
+        opts: Optional HolaOpts for layout configuration.
+        node_width: Default width for nodes (must be positive).
+        node_height: Default height for nodes (must be positive).
+
+    Returns:
+        Dictionary mapping node IDs to (x, y) positions.
+
+    Raises:
+        ValueError: If node dimensions are not positive.
+
+    Example:
+        >>> import networkx as nx
+        >>> import hola_nano_utils as pu
+        >>> G = nx.karate_club_graph()
+        >>> pos = pu.layout_networkx(G)
+        >>> nx.draw(G, pos=pos)
+    """
+    # Convert to hola_nano
+    g = from_networkx(nx_graph, node_width, node_height, use_positions=False)
+
+    # Apply layout
+    apply_hola(g, opts)
+
+    # Extract positions
+    positions = {}
+    node_list = list(nx_graph.nodes())
+
+    # Match by order (since we added nodes in the same order)
+    hola_nano_nodes = g.get_nodes()
+    for i, hola_nano_node in enumerate(hola_nano_nodes):
+        if i < len(node_list):
+            nx_node = node_list[i]
+            centre = hola_nano_node.get_centre()
+            positions[nx_node] = (centre.x, centre.y)
+
+    return positions
 
 
 # =============================================================================
