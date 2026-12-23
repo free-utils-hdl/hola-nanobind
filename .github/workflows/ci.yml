@@ -1,0 +1,145 @@
+name: CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Test ${{ matrix.os }} py${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Mirrors the test_wheels matrix in build-wheels.yml.
+        include:
+          - os: windows-latest
+            python: "3.11"
+            uv_python: "3.11"
+            msvc_arch: "x64"
+          - os: windows-latest
+            python: "3.15"
+            uv_python: "3.15"
+            msvc_arch: "x64"
+          - os: windows-11-arm
+            python: "3.10"
+            python_source: "nuget"
+            uv_python: 'C:\nuget-python\tools\python.exe'
+            msvc_arch: "arm64"
+          - os: ubuntu-latest
+            python: "3.15"
+            uv_python: "3.15"
+          - os: ubuntu-26.04-arm
+            python: "3.10"
+            uv_python: "3.10"
+          - os: macos-15-intel
+            python: "3.15"
+            uv_python: "3.15"
+          - os: macos-latest
+            python: "3.10"
+            uv_python: "3.10"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      # MSVC environment, so the build works with Ninja as well as Visual Studio.
+      - name: Set up MSVC
+        if: runner.os == 'Windows'
+        uses: TheMrMilchmann/setup-msvc-dev@v4
+        with:
+          arch: ${{ matrix.msvc_arch }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "latest"
+
+      # uv has no Windows ARM64 Python 3.10 build; use the same NuGet
+      # pythonarm64 package that cibuildwheel uses.
+      - name: Install native ARM64 Python 3.10 from NuGet
+        if: matrix.python_source == 'nuget'
+        shell: pwsh
+        run: |
+          $version = '3.10.11'
+          $zip = Join-Path $env:RUNNER_TEMP "pythonarm64.$version.zip"
+          Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/pythonarm64/$version/pythonarm64.$version.nupkg" -OutFile $zip
+          $installDir = 'C:\nuget-python'
+          Expand-Archive -Path $zip -DestinationPath $installDir -Force
+          $pyDir = Join-Path $installDir 'tools'
+          $pyExe = Join-Path $pyDir 'python.exe'
+          if (-not (Test-Path $pyExe)) { throw "Python executable not found at $pyExe" }
+          & $pyExe -V
+
+      - name: Set up Python ${{ matrix.python }}
+        if: matrix.python_source != 'nuget'
+        run: uv python install ${{ matrix.uv_python }}
+
+      # Native Windows ARM64 Python 3.10 has no cp310 nanobind-backend;
+      # source tests use linked mode (no split backend dependency).
+      - name: Install dependencies and build (linked ARM64 Python 3.10)
+        if: matrix.python_source == 'nuget'
+        run: |
+          uv venv --python "C://nuget-python//tools//python.exe" .venv
+          uv pip install --python ".venv\Scripts\python.exe" -c constraints.txt -b constraints.txt -e . -C "skbuild.wheel.py-api=" -C "cmake.define.HOLA_NANO_LINKED=ON"
+
+      - name: Run tests (linked ARM64 Python 3.10)
+        if: matrix.python_source == 'nuget'
+        run: |
+          uv pip install --python ".venv\Scripts\python.exe" -c constraints.txt pytest networkx
+          .venv\Scripts\python.exe -m pytest -v --ignore=tests/test_examples.py
+
+      - name: Install dependencies and build
+        if: matrix.python_source != 'nuget'
+        shell: bash
+        run: |
+          uv venv --python ${{ matrix.uv_python }} .venv
+          if [ -x .venv/bin/python ]; then
+            python_bin=.venv/bin/python
+          else
+            python_bin=.venv/Scripts/python.exe
+          fi
+          uv pip install --python "$python_bin" -c constraints.txt -b constraints.txt -e ".[all]" pytest
+
+      - name: Run tests
+        if: matrix.python_source != 'nuget'
+        shell: bash
+        run: |
+          if [ -x .venv/bin/python ]; then
+            python_bin=.venv/bin/python
+          else
+            python_bin=.venv/Scripts/python.exe
+          fi
+          "$python_bin" -m pytest -v
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "latest"
+
+      - name: Set up Python
+        run: uv python install 3.11
+
+      - name: Install dependencies
+        run: |
+          uv venv --python 3.11 .venv
+          uv pip install --python .venv/bin/python -c constraints.txt ruff
+
+      - name: Run ruff check
+        run: .venv/bin/ruff check .
+
+      - name: Run ruff format check
+        run: .venv/bin/ruff format --check .
