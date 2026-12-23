@@ -401,8 +401,53 @@ class HolaGraph:
 
         self._graph.add_edge(src_node._node, tgt_node._node)
 
+    @overload
+    def disconnect(
+        self,
+        source: str,
+        target: str,
+        *,
+        directed: bool = True,
+    ) -> bool: ...
 
+    @overload
+    def disconnect(
+        self,
+        source: HolaNode,
+        target: HolaNode,
+        *,
+        directed: bool = True,
+    ) -> bool: ...
 
+    def disconnect(
+        self,
+        source: str | HolaNode,
+        target: str | HolaNode,
+        *,
+        directed: bool = True,
+    ) -> bool:
+        """Remove an edge between two nodes.
+
+        Args:
+            source: Source node (label or HolaNode).
+            target: Target node (label or HolaNode).
+            directed: When True (the default), only remove an edge whose
+                ``(source, target)`` order matches. When False, an edge in
+                either direction is removed.
+
+        Returns:
+            True if an edge was removed, False if no matching edge exists.
+        """
+        src_node = self._resolve_node(source)
+        tgt_node = self._resolve_node(target)
+        wanted = (src_node.id, tgt_node.id)
+
+        for edge in list(self._graph.get_edge_lookup().values()):
+            ends = edge.get_end_ids()
+            if ends == wanted or (not directed and ends == wanted[::-1]):
+                self._graph.sever_edge(edge)
+                return True
+        return False
 
     def _resolve_node(self, node: str | HolaNode) -> HolaNode:
         """Resolve a node reference to a HolaNode."""
@@ -411,7 +456,6 @@ class HolaGraph:
                 raise KeyError(f"No node with label {node!r}")
             return self._nodes_by_label[node]
         return node
-
 
     @property
     def edges(self) -> list[HolaEdge]:
@@ -451,6 +495,29 @@ class HolaGraph:
         else:
             do_hola(self._graph)
 
+    def route(
+        self,
+        orthogonal: bool = True,
+        opts: HolaOpts | None = None,
+        *,
+        keep_routes: bool = False,
+    ) -> None:
+        """Route edges with libavoid without moving any node.
+
+        Args:
+            orthogonal: Use orthogonal (True) or polyline (False) routing.
+            opts: Draw edges in the style that ``layout(opts)`` uses. Omit for
+                libavoid's defaults.
+            keep_routes: Re-route only edges that have no route, or whose route
+                is not orthogonal, misses an end node or crosses another node.
+        """
+        flag = (
+            RouterFlag.OrthogonalRouting if orthogonal else RouterFlag.PolyLineRouting
+        )
+        if opts is None and not keep_routes:
+            self._graph.route(flag)
+        else:
+            self._graph.route(flag, opts or HolaOpts(), keep_routes)
 
     def destress(self) -> None:
         """Reduce stress via gradient-descent optimization."""
