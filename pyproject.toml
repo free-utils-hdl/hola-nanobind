@@ -40,6 +40,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "delvewheel>=1.13.4",
     "matplotlib>=3.5.3",
     "mypy>=1.4.1",
     "networkx>=2.6.3",
@@ -59,8 +60,13 @@ Repository = "https://github.com/free-utils-hdl/hola-nanobind"
 Issues = "https://github.com/free-utils-hdl/hola-nanobind/issues"
 
 [build-system]
-requires = ["scikit-build-core>=0.11", "nanobind>=3.1"]
-build-backend = "scikit_build_core.build"
+requires = [
+    "delvewheel>=1.13.4",
+    "scikit-build-core>=0.11",
+    "nanobind>=3.1",
+]
+build-backend = "build_backend"
+backend-path = ["scripts"]
 
 [tool.scikit-build]
 minimum-version = "build-system.requires"
