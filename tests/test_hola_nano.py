@@ -800,9 +800,58 @@ class TestRouteAndDisconnect:
         g.route(RouterFlag.OrthogonalRouting)
         assert len(g.to_svg()) > 0
 
+    def test_hola_nano_route_preserves_positions(self):
+        from hola_nano import HolaGraph
 
+        g = HolaGraph()
+        a = g.add_node(30, 20, label="A")
+        b = g.add_node(30, 20, label="B")
+        g.connect(a, b)
+        g.layout()
+        before = (a.position, b.position)
 
+        g.route()
+        assert (a.position, b.position) == before
+        assert len(g.to_svg()) > 0
 
+    def test_disconnect_respects_direction(self):
+        from hola_nano import HolaGraph
+
+        g = HolaGraph()
+        a = g.add_node(30, 20, label="A")
+        b = g.add_node(30, 20, label="B")
+        g.connect(a, b)
+
+        assert g.disconnect(b, a) is False
+        assert g.num_edges == 1
+        assert g.disconnect(a, b) is True
+        assert g.num_edges == 0
+
+    def test_disconnect_undirected_keyword(self):
+        from hola_nano import HolaGraph
+
+        g = HolaGraph()
+        a = g.add_node(30, 20, label="A")
+        b = g.add_node(30, 20, label="B")
+        g.connect(a, b)
+
+        assert g.disconnect(b, a, directed=False) is True
+        assert g.num_edges == 0
+
+    def test_disconnect_bidirectional_edges(self):
+        from hola_nano import HolaGraph
+
+        g = HolaGraph()
+        a = g.add_node(30, 20, label="A")
+        b = g.add_node(30, 20, label="B")
+        g.connect(a, b)
+        g.connect(b, a)
+        assert g.num_edges == 2
+
+        assert g.disconnect(a, b) is True
+        assert g.num_edges == 1
+        remaining = [edge.get_end_ids() for edge in g._graph.get_edge_lookup().values()]
+        assert remaining == [(b.id, a.id)]
 
 
 # =============================================================================
@@ -831,10 +880,125 @@ def _run_layout_script(body: str) -> None:
     assert result.returncode == 0, result.stderr
 
 
+class TestRepeatedLayout:
+    """Regression tests for calling layout() more than once."""
+
+    def test_relayout_tree_with_antiparallel_edges(self):
+        _run_layout_script(
+            'g.connect("A", "B")\n'
+            'g.connect("B", "A")\n'
+            'g.connect("B", "C")\n'
+            'g.connect("C", "D")\n'
+            "g.layout()\n"
+            "g.layout()\n"
+        )
+
+    def test_degree_preserved_after_layout(self):
+        _run_layout_script(
+            'g.connect("A", "B")\n'
+            'g.connect("B", "C")\n'
+            'g.connect("C", "D")\n'
+            "g.layout()\n"
+            "degrees = {n.label: n.degree for n in g.nodes}\n"
+            'assert degrees == {"A": 1, "B": 2, "C": 2, "D": 1}, degrees\n'
+        )
+
+    def test_disconnect_after_layout(self):
+        _run_layout_script(
+            'g.connect("A", "B")\n'
+            'g.connect("B", "C")\n'
+            'g.connect("B", "A")\n'
+            'g.connect("C", "D")\n'
+            "g.layout()\n"
+            'g.disconnect("B", "A")\n'
+            "degrees = {n.label: n.degree for n in g.nodes}\n"
+            'assert degrees == {"A": 1, "B": 2, "C": 2, "D": 1}, degrees\n'
+            "assert g.max_degree == 2, g.max_degree\n"
+            "g.layout()\n"
+        )
+
+    def test_remove_node_after_layout(self):
+        _run_layout_script(
+            'g.connect("A", "B")\n'
+            'g.connect("B", "C")\n'
+            'g.connect("C", "D")\n'
+            "g.layout()\n"
+            'g.remove_node("D")\n'
+            "assert g.num_edges == 2, g.num_edges\n"
+            "g.layout()\n"
+        )
+
+    def test_add_node_after_layout(self):
+        _run_layout_script(
+            'g.connect("A", "B")\n'
+            'g.connect("B", "C")\n'
+            'g.connect("C", "D")\n'
+            "g.layout()\n"
+            'g.add_node(30, 20, label="E")\n'
+            'g.connect("D", "E")\n'
+            "g.layout()\n"
+            'assert g["D"].degree == 2\n'
+        )
 
 
+class TestRepeatableLayout:
+    """Regression test for calling layout() more than once on a larger graph."""
+
+    def test_layout_twice_preserves_nontrivial_graph(self):
+        path = os.path.join(PARENT_DIR, "test_graph.tglf")
+        _run_layout_script(
+            f"g = HolaGraph.from_tglf({path!r})\n"
+            "before_nodes = g.num_nodes\n"
+            "before_edges = g.num_edges\n"
+            "g.layout()\n"
+            "g.layout()\n"
+            "assert g.num_nodes == before_nodes\n"
+            "assert g.num_edges == before_edges\n"
+            "assert sum(n.degree for n in g.nodes) == 2 * g.num_edges\n"
+        )
 
 
+class TestEdges:
+    """HolaGraph.edges lists every C++ edge under its C++ ID."""
+
+    def test_antiparallel_and_parallel_edges_listed(self):
+        from hola_nano import HolaGraph
+
+        g = HolaGraph()
+        a = g.add_node(30, 20, label="A")
+        b = g.add_node(30, 20, label="B")
+        g.connect(a, b)
+        g.connect(b, a)
+        g.connect(a, b)
+
+        ends = sorted((e.source.label, e.target.label) for e in g.edges)
+        assert ends == [("A", "B"), ("A", "B"), ("B", "A")]
+        assert len(g.edges) == g.num_edges
+        assert len({e.id for e in g.edges}) == 3
+
+    def test_id_maps_to_cpp_edge(self):
+        from hola_nano import HolaGraph
+
+        g = HolaGraph()
+        a = g.add_node(30, 20, label="A")
+        b = g.add_node(30, 20, label="B")
+        g.connect(a, b)
+
+        (edge,) = g.edges
+        lookup = g._graph.get_edge_lookup()
+        assert lookup[edge.id].get_end_ids() == (a.id, b.id)
+
+    def test_ids_stable_across_layouts(self):
+        path = os.path.join(PARENT_DIR, "test_graph.tglf")
+        _run_layout_script(
+            f"g = HolaGraph.from_tglf({path!r})\n"
+            "before = [(e.id, e.source.id, e.target.id) for e in g.edges]\n"
+            "assert len(before) == g.num_edges\n"
+            "g.layout()\n"
+            "g.layout()\n"
+            "after = [(e.id, e.source.id, e.target.id) for e in g.edges]\n"
+            "assert after == before, (before, after)\n"
+        )
 
 
 
@@ -865,3 +1029,82 @@ class TestCyclicLayout:
         )
 
 
+class TestDisconnectedLayout:
+    """Regression tests for layout() on graphs with more than one component."""
+
+    # Checks node degrees, node overlap, edge routes and copied constraints.
+    _CHECKS = (
+        "degrees = {n.label: n.degree for n in g.nodes}\n"
+        "assert degrees == expected, degrees\n"
+        "boxes = {n.id: n.bounds for n in g.nodes}\n"
+        "ids = sorted(boxes)\n"
+        "for i in ids:\n"
+        "    for j in ids:\n"
+        "        if i < j:\n"
+        "            a, b = boxes[i], boxes[j]\n"
+        "            apart = a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]\n"
+        "            assert apart, (i, j, a, b)\n"
+        "_, edge_sec, cons_sec = g._graph.to_tglf().split('#')[:3]\n"
+        "def inside(box, x, y):\n"
+        "    return box[0] <= x <= box[2] and box[1] <= y <= box[3]\n"
+        "for line in edge_sec.split(chr(10)):\n"
+        "    f = line.split()\n"
+        "    if not f:\n"
+        "        continue\n"
+        "    s, t, pts = int(f[0]), int(f[1]), [float(v) for v in f[2:]]\n"
+        "    assert inside(boxes[s], pts[0], pts[1]), (line, boxes[s])\n"
+        "    assert inside(boxes[t], pts[-2], pts[-1]), (line, boxes[t])\n"
+        "assert cons_sec.strip(), 'constraints not copied back'\n"
+    )
+
+    @staticmethod
+    def _expected(edges):
+        degrees = dict.fromkeys("ABCD", 0)
+        for s, t in edges:
+            degrees[s] += 1
+            degrees[t] += 1
+        return f"expected = {degrees!r}\n"
+
+    @pytest.mark.parametrize(
+        "edges",
+        [
+            [("A", "B"), ("B", "C")],  # D isolated
+            [("A", "B"), ("C", "D")],  # two components
+            [("A", "B"), ("B", "A"), ("B", "C")],  # D isolated, antiparallel
+        ],
+        ids=["isolated_node", "two_components", "isolated_antiparallel"],
+    )
+    def test_layout_disconnected_twice(self, edges):
+        body = "".join(f"g.connect({s!r}, {t!r})\n" for s, t in edges)
+        _run_layout_script(
+            body
+            + self._expected(edges)
+            + "g.layout()\n"
+            + self._CHECKS
+            + "g.layout()\n"
+            + self._CHECKS
+            + "g.destress()\n"
+        )
+
+    def test_layout_after_disconnect_splits_graph(self):
+        _run_layout_script(
+            'g.connect("A", "B")\n'
+            'g.connect("B", "C")\n'
+            'g.connect("C", "D")\n'
+            "g.layout()\n"
+            'g.disconnect("B", "C")\n'
+            + self._expected([("A", "B"), ("C", "D")])
+            + "g.layout()\n"
+            + self._CHECKS
+        )
+
+    def test_layout_after_remove_node_splits_graph(self):
+        _run_layout_script(
+            'g.connect("A", "B")\n'
+            'g.connect("B", "C")\n'
+            'g.connect("C", "D")\n'
+            "g.layout()\n"
+            'g.remove_node("B")\n'
+            "expected = {'A': 0, 'C': 1, 'D': 1}\n"
+            "g.layout()\n" + self._CHECKS
+        )

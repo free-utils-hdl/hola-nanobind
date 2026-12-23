@@ -395,8 +395,53 @@ class HolaGraph:
 
         self._graph.add_edge(src_node._node, tgt_node._node)
 
+    @overload
+    def disconnect(
+        self,
+        source: str,
+        target: str,
+        *,
+        directed: bool = True,
+    ) -> bool: ...
 
+    @overload
+    def disconnect(
+        self,
+        source: HolaNode,
+        target: HolaNode,
+        *,
+        directed: bool = True,
+    ) -> bool: ...
 
+    def disconnect(
+        self,
+        source: str | HolaNode,
+        target: str | HolaNode,
+        *,
+        directed: bool = True,
+    ) -> bool:
+        """Remove an edge between two nodes.
+
+        Args:
+            source: Source node (label or HolaNode).
+            target: Target node (label or HolaNode).
+            directed: When True (the default), only remove an edge whose
+                ``(source, target)`` order matches. When False, an edge in
+                either direction is removed.
+
+        Returns:
+            True if an edge was removed, False if no matching edge exists.
+        """
+        src_node = self._resolve_node(source)
+        tgt_node = self._resolve_node(target)
+        wanted = (src_node.id, tgt_node.id)
+
+        for edge in list(self._graph.get_edge_lookup().values()):
+            ends = edge.get_end_ids()
+            if ends == wanted or (not directed and ends == wanted[::-1]):
+                self._graph.sever_edge(edge)
+                return True
+        return False
 
     def _resolve_node(self, node: str | HolaNode) -> HolaNode:
         """Resolve a node reference to a HolaNode."""
@@ -406,6 +451,20 @@ class HolaGraph:
             return self._nodes_by_label[node]
         return node
 
+    @property
+    def edges(self) -> list[HolaEdge]:
+        """List of all edges in the graph, one per C++ edge, in ID order."""
+        edges = []
+        for edge in self._graph.get_edge_lookup().values():
+            src_id, tgt_id = edge.get_end_ids()
+            edges.append(
+                HolaEdge(
+                    source=self._nodes_by_id[src_id],
+                    target=self._nodes_by_id[tgt_id],
+                    id=edge.id(),
+                )
+            )
+        return edges
 
     # -------------------------------------------------------------------------
     # Layout
@@ -429,6 +488,16 @@ class HolaGraph:
         else:
             do_hola(self._graph)
 
+    def route(self, orthogonal: bool = True) -> None:
+        """Route all edges with libavoid without moving any node.
+
+        Args:
+            orthogonal: Use orthogonal (True) or polyline (False) routing.
+        """
+        if orthogonal:
+            self._graph.route(RouterFlag.OrthogonalRouting)
+        else:
+            self._graph.route(RouterFlag.PolyLineRouting)
 
     def destress(self) -> None:
         """Reduce stress via gradient-descent optimization."""
