@@ -741,6 +741,112 @@ class TestPythonicAPI:
 # =============================================================================
 
 
+class TestHolaGraphUtils:
+    """Tests for hola_nano.utils module."""
+
+    def test_load_graph(self):
+        """Test load_graph function."""
+        from hola_nano import utils as pu
+
+        g = pu.load_graph(os.path.join(PARENT_DIR, "test_graph.tglf"))
+        assert g.get_num_nodes() == 30
+
+    def test_load_graph_file_not_found(self):
+        """Test load_graph with missing file."""
+        from hola_nano import utils as pu
+
+        with pytest.raises(FileNotFoundError):
+            pu.load_graph("/nonexistent/path.tglf")
+
+    def test_load_graph_wrong_extension(self):
+        """Test load_graph with wrong file extension."""
+        import tempfile
+
+        from hola_nano import utils as pu
+
+        with tempfile.NamedTemporaryFile(suffix=".txt", delete=False) as f:
+            f.write(b"test")
+            temp_path = f.name
+        try:
+            with pytest.raises(ValueError):
+                pu.load_graph(temp_path)
+        finally:
+            os.unlink(temp_path)
+
+    def test_graph_stats(self):
+        """Test graph_stats function."""
+        from hola_nano import utils as pu
+
+        g = get_test_graph()
+        stats = pu.graph_stats(g)
+
+        assert stats["num_nodes"] == 30, "stats should show 30 nodes"
+        assert stats["num_edges"] == 33, "stats should show 33 edges"
+        assert stats["is_empty"] is False, "stats should show graph is not empty"
+        assert "is_tree" in stats, "stats should include is_tree"
+        assert "max_degree" in stats, "stats should include max_degree"
+        assert "avg_node_dim" in stats, "stats should include avg_node_dim"
+
+    def test_apply_hola_chaining(self):
+        """Test apply_hola returns graph for chaining."""
+        from hola_nano import utils as pu
+
+        g = get_test_graph()
+        result = pu.apply_hola(g)
+        assert result is g
+
+    def test_layout_context(self):
+        """Test layout_context context manager."""
+        from hola_nano import utils as pu
+
+        g = Graph()
+        n = Node.allocate(10.0, 10.0)
+        g.add_node(n)
+        n.set_centre(50.0, 50.0)
+
+        original_x = n.get_centre().x
+        original_y = n.get_centre().y
+
+        with pu.layout_context(g):
+            n.set_centre(100.0, 100.0)
+            assert n.get_centre().x == 100.0, (
+                "position should be changed inside context"
+            )
+
+        # Position should be restored
+        assert n.get_centre().x == original_x, "x should be restored after context"
+        assert n.get_centre().y == original_y, "y should be restored after context"
+
+    def test_graph_builder(self):
+        """Test GraphBuilder class."""
+        from hola_nano import utils as pu
+
+        g = (
+            pu.GraphBuilder()
+            .add_node(10, 10, name="A")
+            .add_node(20, 20, name="B")
+            .add_node(15, 15, name="C")
+            .add_edge("A", "B")
+            .add_edge("B", "C")
+            .build()
+        )
+
+        assert g.get_num_nodes() == 3, "graph should have 3 nodes"
+        assert g.get_num_edges() == 2, "graph should have 2 edges"
+
+    def test_compact_layout_opts(self):
+        """Test compact_layout_opts preset."""
+        from hola_nano import utils as pu
+
+        opts = pu.compact_layout_opts()
+        assert opts.nodePaddingScalar == 0.5
+
+    def test_spacious_layout_opts(self):
+        """Test spacious_layout_opts preset."""
+        from hola_nano import utils as pu
+
+        opts = pu.spacious_layout_opts()
+        assert opts.nodePaddingScalar == 2.0
 
 
 # =============================================================================
@@ -753,6 +859,147 @@ class TestPythonicAPI:
 # =============================================================================
 # Input Validation Tests
 # =============================================================================
+
+
+class TestInputValidation:
+    """Tests for input validation functions."""
+
+    def test_validate_dimensions_positive(self):
+        """Test validate_dimensions accepts positive values."""
+        from hola_nano import utils as pu
+
+        # These calls should not raise - verify they complete successfully
+        result1 = pu.validate_dimensions(10.0, 20.0)
+        result2 = pu.validate_dimensions(0.001, 0.001)
+        result3 = pu.validate_dimensions(1000.0, 1000.0)
+        # validate_dimensions returns None on success
+        assert result1 is None, "validate_dimensions should return None for valid input"
+        assert result2 is None, (
+            "validate_dimensions should accept small positive values"
+        )
+        assert result3 is None, (
+            "validate_dimensions should accept large positive values"
+        )
+
+    def test_validate_dimensions_zero_width(self):
+        """Test validate_dimensions rejects zero width."""
+        from hola_nano import utils as pu
+
+        with pytest.raises(ValueError, match="width must be positive"):
+            pu.validate_dimensions(0.0, 10.0)
+
+    def test_validate_dimensions_zero_height(self):
+        """Test validate_dimensions rejects zero height."""
+        from hola_nano import utils as pu
+
+        with pytest.raises(ValueError, match="height must be positive"):
+            pu.validate_dimensions(10.0, 0.0)
+
+    def test_validate_dimensions_negative_width(self):
+        """Test validate_dimensions rejects negative width."""
+        from hola_nano import utils as pu
+
+        with pytest.raises(ValueError, match="width must be positive"):
+            pu.validate_dimensions(-5.0, 10.0)
+
+    def test_validate_dimensions_negative_height(self):
+        """Test validate_dimensions rejects negative height."""
+        from hola_nano import utils as pu
+
+        with pytest.raises(ValueError, match="height must be positive"):
+            pu.validate_dimensions(10.0, -5.0)
+
+    def test_validate_dimensions_with_context(self):
+        """Test validate_dimensions includes context in error."""
+        from hola_nano import utils as pu
+
+        with pytest.raises(ValueError, match="my_context"):
+            pu.validate_dimensions(-5.0, 10.0, context="my_context")
+
+    def test_validate_path_exists(self):
+        """Test validate_path with existing file."""
+        from hola_nano import utils as pu
+
+        path = pu.validate_path(os.path.join(PARENT_DIR, "test_graph.tglf"))
+        assert path.exists()
+
+    def test_validate_path_not_found(self):
+        """Test validate_path with non-existent file."""
+        from hola_nano import utils as pu
+
+        with pytest.raises(FileNotFoundError, match="File not found"):
+            pu.validate_path("/nonexistent/path.txt")
+
+    def test_validate_path_wrong_suffix(self):
+        """Test validate_path with wrong file extension."""
+        import tempfile
+
+        from hola_nano import utils as pu
+
+        with tempfile.NamedTemporaryFile(suffix=".txt", delete=False) as f:
+            temp_path = f.name
+
+        try:
+            with pytest.raises(ValueError, match=r"Expected \.json file"):
+                pu.validate_path(temp_path, expected_suffix=".json")
+        finally:
+            os.unlink(temp_path)
+
+    def test_validate_path_no_existence_check(self):
+        """Test validate_path with must_exist=False."""
+        from hola_nano import utils as pu
+
+        # Should not raise even though file doesn't exist
+        path = pu.validate_path("/nonexistent/path.txt", must_exist=False)
+        assert Path(path) == Path("/nonexistent/path.txt")
+
+    def test_create_node_valid(self):
+        """Test create_node with valid dimensions."""
+        from hola_nano import utils as pu
+
+        node = pu.create_node(10.0, 20.0)
+        dims = node.get_dimensions()
+        assert dims == (10.0, 20.0)
+
+    def test_create_node_with_position(self):
+        """Test create_node with position."""
+        from hola_nano import utils as pu
+
+        node = pu.create_node(10.0, 20.0, x=50.0, y=100.0)
+        dims = node.get_dimensions()
+        centre = node.get_centre()
+        assert dims == (10.0, 20.0), "node dimensions should be (10.0, 20.0)"
+        assert centre.x == 50.0, "node centre x should be 50.0"
+        assert centre.y == 100.0, "node centre y should be 100.0"
+
+    def test_create_node_invalid_width(self):
+        """Test create_node rejects invalid width."""
+        from hola_nano import utils as pu
+
+        with pytest.raises(ValueError, match="width must be positive"):
+            pu.create_node(0.0, 10.0)
+
+    def test_create_node_invalid_height(self):
+        """Test create_node rejects invalid height."""
+        from hola_nano import utils as pu
+
+        with pytest.raises(ValueError, match="height must be positive"):
+            pu.create_node(10.0, -5.0)
+
+    def test_graph_builder_validates_dimensions(self):
+        """Test GraphBuilder validates node dimensions."""
+        from hola_nano import utils as pu
+
+        builder = pu.GraphBuilder()
+        with pytest.raises(ValueError, match="width must be positive"):
+            builder.add_node(0.0, 10.0, name="A")
+
+    def test_create_graph_validates_dimensions(self):
+        """Test create_graph validates node dimensions."""
+        from hola_nano import utils as pu
+
+        with pytest.raises(ValueError, match="width must be positive"):
+            pu.create_graph(((0.0, 10.0), (20.0, 20.0)))
 
 
 

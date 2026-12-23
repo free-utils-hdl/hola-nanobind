@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `avoid` geometry types, routing helpers, and tree/ACA/constraint APIs.
 - Low-level routing helpers: `edge_route_points(graph)`,
   `Edge.get_route_points()` and the experimental `libavoid_rect_route()`.
+- `hola_nano.utils` with validation helpers, `GraphBuilder` and layout option
+  presets.
 - Type stubs (`_core.pyi`, `py.typed`) and expanded test suite.
 
 ### Changed
