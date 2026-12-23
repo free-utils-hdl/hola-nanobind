@@ -299,6 +299,16 @@ NB_MODULE(_core, m) {
         .def("has_edge", &Graph::hasEdge,
              "Returns true if this Graph has an Edge of the given ID.",
              nb::arg("id"))
+        .def("get_edge_lookup",
+             [](Graph &g) {
+                 EdgesById edges = g.getEdgeLookup();
+                 for (auto &kv : edges) {
+                     remember_shared(kv.second);
+                 }
+                 return edges;
+             },
+             "Read-only access to this Graph's lookup map for Edges by their "
+             "ID.")
         .def("sever_edge", &Graph::severEdge, "Sever an Edge in this Graph.",
              nb::arg("edge"))
         .def("sever_node", &Graph::severNode,
@@ -431,6 +441,36 @@ NB_MODULE(_core, m) {
              "Update positions of Nodes in a given Graph to equal those of the "
              "corresponding Nodes (same ID) in this Graph.",
              nb::arg("H"))
+        .def("set_routes_in_corresp_edges",
+             [](Graph &o, Graph &a0) -> void {
+                 o.setRoutesInCorrespEdges(a0);
+             },
+             "Update routes of Edges in a given Graph to equal those of "
+             "corresponding Edges.",
+             nb::arg("H"))
+        .def("set_routes_in_corresp_edges",
+             static_cast<void (Graph::*)(Graph &, bool)>(
+                 &Graph::setRoutesInCorrespEdges),
+             "Update routes of Edges in a given Graph to equal those of the "
+             "corresponding Edges (same source and target) in this Graph.",
+             nb::arg("H"), nb::arg("directed"))
+        .def("route", &Graph::route,
+             "Do a libavoid connector routing on all Edges in the Graph. "
+             "The type of routing you want (orthogonal or polyline).",
+             nb::arg("routingType"))
+        .def("clear_all_routes", &Graph::clearAllRoutes,
+             "Clear all Edge routes.")
+        .def("build_routes", &Graph::buildRoutes,
+             "Ask all Edges to build their routes based on their bend nodes.")
+        .def("add_bendless_subnetwork_to_routing_adapter",
+             &Graph::addBendlessSubnetworkToRoutingAdapter,
+             "Add all Nodes, and all those Edges having no bend nodes within "
+             "them, to a given routingAdapter.",
+             nb::arg("ra"))
+        .def("clear_all_constraints", &Graph::clearAllConstraints,
+             "Clear all constraints in this Graph's SepMatrix")
+        .def("set_corresponding_constraints", &Graph::setCorrespondingConstraints,
+             "Set corresponding constraints in another Graph.", nb::arg("H"))
         .def("__repr__",
              [](const Graph &g) {
                  return "<hola_nano.Graph with " +
@@ -611,6 +651,45 @@ NB_MODULE(_core, m) {
         .def("get_bounding_box", &Edge::getBoundingBox,
              "Get the bounding box for the edge, including its end points and "
              "route points.")
+        .def("get_source_end",
+             [](Edge &e) -> Node_SP {
+                 return adopt_shared(e.getSourceEnd());
+             },
+             "Get the Node at the source end of this Edge.")
+        .def("get_target_end",
+             [](Edge &e) -> Node_SP {
+                 return adopt_shared(e.getTargetEnd());
+             },
+             "Get the Node at the target end of this Edge.")
+        .def("get_end_ids", &Edge::getEndIds,
+             "Get a pair (srcID, tgtID) for this Edge.")
+        .def("get_route_points",
+             [](Edge &e) {
+                 std::vector<std::pair<double, double>> pts;
+                 for (auto &pt : e.getRoutePoints()) {
+                     pts.push_back(std::make_pair(pt.x, pt.y));
+                 }
+                 return pts;
+             },
+             "Route polyline as [(x, y), ...], recorded by Graph.route().")
+        .def("add_route_point", &Edge::addRoutePoint, "Add a point to the route.",
+             nb::arg("x"), nb::arg("y"))
+        .def("has_bend_nodes", &Edge::hasBendNodes,
+             "Check whether this Edge has any bend nodes.")
+        .def("rotate_90cw", &Edge::rotate90cw,
+             "Rotate the connector route 90 degrees clockwise.")
+        .def("rotate_90acw", &Edge::rotate90acw,
+             "Rotate the connector route 90 degrees anticlockwise.")
+        .def("rotate_180", &Edge::rotate180,
+             "Rotate the connector route 180 degrees.")
+        .def("translate", &Edge::translate,
+             "Translate the connector route by a given amount in each "
+             "dimension.",
+             nb::arg("dx"), nb::arg("dy"))
+        .def("clear_route_and_bends", &Edge::clearRouteAndBends,
+             "Clear the connector route and drop all bend nodes.")
+        .def("build_route_from_bends", &Edge::buildRouteFromBends,
+             "Build a connector route based on the bend nodes.")
         .def("__repr__",
              [](const Edge &e) {
                  return "<hola_nano.Edge id=" + std::to_string(e.id()) + ">";
@@ -619,6 +698,77 @@ NB_MODULE(_core, m) {
             return "Edge " + std::to_string(e.id());
         });
 
+    m.def("edge_route_points",
+          [](Graph &g) {
+              std::map<id_type, std::vector<std::pair<double, double>>> out;
+              for (auto &kv : g.getEdgeLookup()) {
+                  std::vector<std::pair<double, double>> pl;
+                  for (auto &pt : kv.second->getRoutePoints()) {
+                      pl.push_back(std::make_pair(pt.x, pt.y));
+                  }
+                  out.emplace(kv.first, std::move(pl));
+              }
+              return out;
+          },
+          "Route polylines recorded by Graph.route(), keyed by edge ID.",
+          nb::arg("graph"));
+
+    // Narrow, low-level escape hatch for point-to-point routing among
+    // axis-aligned rectangle obstacles.  This is not a general libavoid
+    // wrapper: it intentionally omits pin directions, shape-attached
+    // ConnEnds, junctions and dynamic updates.  HolaGraph.route() remains the
+    // high-level node-to-node routing API.
+    m.def("libavoid_rect_route",
+          [](const std::vector<std::array<double, 4>> &rects,
+             const std::vector<std::array<double, 4>> &ends,
+             double crossing_penalty) {
+              Avoid::Router router(Avoid::OrthogonalRouting);
+              if (crossing_penalty > 0) {
+                  router.setRoutingPenalty(Avoid::crossingPenalty,
+                                           crossing_penalty);
+              }
+              for (const auto &r : rects) {
+                  // ShapeRef requires an lvalue Polygon; the Router owns the
+                  // shape.
+                  Avoid::Rectangle rect(Avoid::Point(r[0], r[1]),
+                                        Avoid::Point(r[2], r[3]));
+                  new Avoid::ShapeRef(&router, rect);
+              }
+              std::vector<Avoid::ConnRef *> conns;
+              conns.reserve(ends.size());
+              for (const auto &e : ends) {
+                  // The Router owns the connector and deletes it in ~Router().
+                  auto *c = new Avoid::ConnRef(
+                      &router,
+                      Avoid::ConnEnd(Avoid::Point(e[0], e[1])),
+                      Avoid::ConnEnd(Avoid::Point(e[2], e[3])));
+                  c->setRoutingType(Avoid::ConnType_Orthogonal);
+                  conns.push_back(c);
+              }
+              router.processTransaction();
+              std::vector<std::vector<std::pair<double, double>>> out;
+              out.reserve(conns.size());
+              for (auto *c : conns) {
+                  // displayRoute() returns PolyLine&, so copy it before the
+                  // Router is destroyed at the end of this function.
+                  Avoid::PolyLine pl = c->displayRoute();
+                  std::vector<std::pair<double, double>> pts;
+                  pts.reserve(pl.size());
+                  for (size_t i = 0; i < pl.size(); ++i) {
+                      pts.push_back(
+                          std::make_pair(pl.ps[i].x, pl.ps[i].y));
+                  }
+                  out.push_back(std::move(pts));
+              }
+              return out;
+          },
+          "EXPERIMENTAL low-level helper: orthogonal point-to-point routing "
+          "among axis-aligned rectangle obstacles.  Not a general libavoid "
+          "wrapper; it does not expose pin directions, shape-attached "
+          "ConnEnds, junctions or dynamic updates.  rects: "
+          "[(x0,y0,x1,y1)], ends: [(x1,y1,x2,y2)] -> [[(x,y), ...], ...]",
+          nb::arg("rects"), nb::arg("ends"),
+          nb::arg("crossing_penalty") = 0.0);
 
     nb::class_<BoundingBox>(m, "BoundingBox",
                             "A bounding box, given by the extreme "

@@ -407,6 +407,113 @@ class TestBoundingBox:
         assert bb.h() == 30.0, "node bounding box height should match node height"
 
 
+class TestLowLevelRouting:
+    """Tests for low-level routing helpers."""
+
+    @staticmethod
+    def _routed_graph():
+        from hola_nano._core import RouterFlag
+
+        g = Graph()
+        n1 = Node.allocate(0.0, 0.0, 20.0, 20.0)
+        n2 = Node.allocate(100.0, 0.0, 20.0, 20.0)
+        g.add_node(n1)
+        g.add_node(n2)
+        g.add_edge(n1, n2)
+        g.route(RouterFlag.OrthogonalRouting)
+        return g
+
+    def test_edge_route_points_keyed_by_edge_id(self):
+        from hola_nano._core import RouterFlag, edge_route_points
+
+        g = Graph()
+        n1 = Node.allocate(0.0, 0.0, 20.0, 20.0)
+        n2 = Node.allocate(100.0, 0.0, 20.0, 20.0)
+        g.add_node(n1)
+        g.add_node(n2)
+        g.add_edge(n1, n2)
+        g.add_edge(n1, n2)
+        g.add_edge(n2, n1)
+        g.route(RouterFlag.OrthogonalRouting)
+
+        lookup = g.get_edge_lookup()
+        routes = edge_route_points(g)
+        assert len(lookup) == 3
+        assert set(routes) == set(lookup)
+        for edge_id, points in routes.items():
+            edge = lookup[edge_id]
+            assert points == edge.get_route_points()
+            assert len(points) >= 2
+            assert all(math.isfinite(v) for point in points for v in point)
+
+    def test_edge_route_points_empty_graph(self):
+        from hola_nano._core import edge_route_points
+
+        assert edge_route_points(Graph()) == {}
+
+    def test_edge_route_points_after_hola_layout(self):
+        from hola_nano._core import edge_route_points
+
+        g = Graph()
+        n1 = Node.allocate(30.0, 20.0)
+        n2 = Node.allocate(30.0, 20.0)
+        g.add_node(n1)
+        g.add_node(n2)
+        g.add_edge(n1, n2)
+        do_hola(g)
+
+        lookup = g.get_edge_lookup()
+        routes = edge_route_points(g)
+        assert set(routes) == set(lookup)
+        assert routes == {
+            edge_id: edge.get_route_points() for edge_id, edge in lookup.items()
+        }
+
+    def test_edge_route_points_follow_route_updates_with_stable_ids(self):
+        from hola_nano._core import RouterFlag, edge_route_points
+
+        g = self._routed_graph()
+        lookup = g.get_edge_lookup()
+        edge_ids = set(lookup)
+        before = edge_route_points(g)
+        assert before
+
+        nodes = {node.id: node for node in g.get_nodes()}
+        edge = next(iter(lookup.values()))
+        _, target_id = edge.get_end_ids()
+        nodes[target_id].translate(50.0, 30.0)
+        g.route(RouterFlag.OrthogonalRouting)
+
+        assert set(g.get_edge_lookup()) == edge_ids
+        after = edge_route_points(g)
+        assert set(after) == edge_ids
+        assert after != before
+
+    def test_libavoid_rect_route_detour(self):
+        from hola_nano._core import libavoid_rect_route
+
+        paths = libavoid_rect_route(
+            rects=[[20.0, 0.0, 100.0, 80.0], [220.0, 0.0, 300.0, 80.0]],
+            ends=[[0.0, 40.0, 320.0, 40.0]],
+        )
+        assert len(paths) == 1
+        points = paths[0]
+        assert points[0] == pytest.approx((0.0, 40.0))
+        assert points[-1] == pytest.approx((320.0, 40.0))
+        assert len(points) >= 4
+        assert any(y == pytest.approx(0.0) for _, y in points)
+
+    def test_libavoid_rect_route_empty_and_multiple(self):
+        from hola_nano._core import libavoid_rect_route
+
+        assert libavoid_rect_route(rects=[], ends=[]) == []
+        ends = [[0.0, 0.0, 100.0, 0.0], [0.0, 40.0, 100.0, 40.0]]
+        paths = libavoid_rect_route(rects=[], ends=ends)
+        assert len(paths) == 2
+        for path, (x0, y0, x1, y1) in zip(paths, ends, strict=True):
+            assert path[0] == pytest.approx((x0, y0))
+            assert path[-1] == pytest.approx((x1, y1))
+            assert all(math.isfinite(v) for point in path for v in point)
 
 
 # =============================================================================
@@ -660,6 +767,40 @@ class TestPythonicAPI:
 # =============================================================================
 # Routing and Disconnect Tests
 # =============================================================================
+
+
+class TestRouteAndDisconnect:
+    """Tests for low-level routing bindings and HolaGraph edge removal."""
+
+    def test_core_edge_lookup_and_endpoints(self):
+        g = Graph()
+        a = Node.allocate(0.0, 0.0, 20.0, 20.0)
+        b = Node.allocate(100.0, 0.0, 20.0, 20.0)
+        g.add_node(a)
+        g.add_node(b)
+        edge = g.add_edge(a, b)
+
+        lookup = g.get_edge_lookup()
+        assert edge.id() in lookup
+        bound = lookup[edge.id()]
+        assert bound.get_end_ids() == (a.id, b.id)
+        assert bound.get_source_end().id == a.id
+        assert bound.get_target_end().id == b.id
+
+    def test_router_flag_route(self):
+        from hola_nano._core import RouterFlag
+
+        g = Graph()
+        a = Node.allocate(0.0, 0.0, 20.0, 20.0)
+        b = Node.allocate(100.0, 0.0, 20.0, 20.0)
+        g.add_node(a)
+        g.add_node(b)
+        g.add_edge(a, b)
+
+        g.route(RouterFlag.OrthogonalRouting)
+        assert len(g.to_svg()) > 0
+
+
 
 
 

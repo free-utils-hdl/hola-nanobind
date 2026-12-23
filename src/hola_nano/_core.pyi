@@ -16,7 +16,17 @@ def do_hola(graph: Graph, opts: HolaOpts | None = None) -> None:
     """Execute HOLA layout algorithm on a graph."""
     ...
 
+def edge_route_points(graph: Graph) -> dict[int, list[tuple[float, float]]]:
+    """Route polylines recorded by Graph.route(), keyed by edge ID."""
+    ...
 
+def libavoid_rect_route(
+    rects: list[tuple[float, float, float, float]],
+    ends: list[tuple[float, float, float, float]],
+    crossing_penalty: float = 0.0,
+) -> list[list[tuple[float, float]]]:
+    """Experimental low-level orthogonal routing among rectangle obstacles."""
+    ...
 
 
 
@@ -77,6 +87,7 @@ class Graph:
     @overload
     def add_edge(self, src: Node, dst: Node) -> Edge: ...
     def has_edge(self, id: int) -> bool: ...
+    def get_edge_lookup(self) -> dict[int, Edge]: ...
     def sever_edge(self, edge: Edge) -> None: ...
     def get_num_edges(self) -> int: ...
 
@@ -118,8 +129,13 @@ class Graph:
     def pad_all_nodes(self, dw: float, dh: float) -> None: ...
 
     # Routing
+    def route(self, routingType: RouterFlag) -> None: ...
+    def clear_all_routes(self) -> None: ...
+    def build_routes(self) -> None: ...
 
     # Constraints
+    def clear_all_constraints(self) -> None: ...
+    def set_corresponding_constraints(self, H: Graph) -> None: ...
     def get_sep_matrix(self) -> SepMatrix: ...
 
 class Node:
@@ -236,17 +252,53 @@ class Edge:
         """Get the bounding box for the edge."""
         ...
 
+    def get_source_end(self) -> Node:
+        """Get the Node at the source end of this Edge."""
+        ...
 
+    def get_target_end(self) -> Node:
+        """Get the Node at the target end of this Edge."""
+        ...
 
+    def get_end_ids(self) -> tuple[int, int]:
+        """Get a pair (srcID, tgtID) for this Edge."""
+        ...
 
+    def get_route_points(self) -> list[tuple[float, float]]:
+        """Route polyline as [(x, y), ...], recorded by Graph.route()."""
+        ...
 
+    def add_route_point(self, x: float, y: float) -> None:
+        """Add a point to the route."""
+        ...
 
+    def has_bend_nodes(self) -> bool:
+        """Check whether this Edge has any bend nodes."""
+        ...
 
+    def rotate_90cw(self) -> None:
+        """Rotate the connector route 90 degrees clockwise."""
+        ...
 
+    def rotate_90acw(self) -> None:
+        """Rotate the connector route 90 degrees anticlockwise."""
+        ...
 
+    def rotate_180(self) -> None:
+        """Rotate the connector route 180 degrees."""
+        ...
 
+    def translate(self, dx: float, dy: float) -> None:
+        """Translate the connector route by a given amount in each dimension."""
+        ...
 
+    def clear_route_and_bends(self) -> None:
+        """Clear the connector route and drop all bend nodes."""
+        ...
 
+    def build_route_from_bends(self) -> None:
+        """Build a connector route based on the bend nodes."""
+        ...
 
 class BoundingBox:
     """A bounding box, given by the extreme coordinates."""
