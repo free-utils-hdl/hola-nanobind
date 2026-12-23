@@ -629,14 +629,209 @@ def layout_networkx(
 # =============================================================================
 
 
+def to_json(graph: Graph, indent: int | None = 2) -> str:
+    """Export a hola_nano Graph to JSON format.
+
+    The JSON format includes nodes with their positions and dimensions,
+    and edges with source/target node IDs.
+
+    Args:
+        graph: The hola_nano Graph to export.
+        indent: Indentation level for pretty printing. None for compact output.
+
+    Returns:
+        JSON string representation of the graph.
+
+    Example:
+        >>> g = Graph()
+        >>> n1 = Node.allocate(10, 20)
+        >>> n2 = Node.allocate(15, 25)
+        >>> g.add_node(n1)
+        >>> g.add_node(n2)
+        >>> g.add_edge(n1, n2)
+        >>> json_str = to_json(g)
+        >>> print(json_str)
+    """
+    data: dict[str, Any] = {
+        "nodes": [],
+        "edges": [],
+        "metadata": {
+            "num_nodes": graph.get_num_nodes(),
+            "num_edges": graph.get_num_edges(),
+        },
+    }
+
+    # Export nodes
+    for node in graph.get_nodes():
+        centre = node.get_centre()
+        dims = node.get_dimensions()
+        node_data = {
+            "id": node.id,
+            "x": centre.x,
+            "y": centre.y,
+            "width": dims[0],
+            "height": dims[1],
+        }
+        # Include external ID if set (only positive values)
+        try:
+            ext_id = node.get_external_id()
+            if ext_id > 0:
+                node_data["external_id"] = ext_id
+        except Exception:
+            pass
+
+        data["nodes"].append(node_data)
+
+    # Export edges by parsing TGLF (since edge iteration isn't directly exposed)
+    tglf = graph.to_tglf()
+    edges = _parse_tglf_edges_list(tglf)
+    data["edges"] = edges
+
+    return json.dumps(data, indent=indent)
 
 
+def _parse_tglf_edges_list(tglf_content: str) -> list[dict[str, int]]:
+    """Parse edges from TGLF content and return as list of dicts.
+
+    TGLF format has nodes first, then edges after a '#' separator,
+    or can have explicit EDGES section.
+
+    Args:
+        tglf_content: TGLF file content as string.
+
+    Returns:
+        List of edge dictionaries with 'source' and 'target' keys.
+    """
+    edges = []
+    in_edges_section = False
+
+    for line in tglf_content.split("\n"):
+        line = line.strip()
+        # Handle explicit EDGES section or '#' separator
+        if line == "EDGES" or line == "#":
+            in_edges_section = True
+            continue
+        if line.startswith("SEPCO") or line.startswith("CLUSTERS"):
+            in_edges_section = False
+            continue
+        if in_edges_section and line and not line.startswith("#"):
+            parts = line.split()
+            if len(parts) >= 2:
+                try:
+                    src = int(parts[0])
+                    dst = int(parts[1])
+                    edges.append({"source": src, "target": dst})
+                except ValueError:
+                    continue
+
+    return edges
 
 
+def from_json(json_data: str | dict[str, Any], apply_positions: bool = True) -> Graph:
+    """Create a hola_nano Graph from JSON data.
+
+    Args:
+        json_data: JSON string or dictionary with graph data.
+        apply_positions: If True, set node positions from JSON data.
+
+    Returns:
+        A new hola_nano Graph.
+
+    Raises:
+        ValueError: If JSON data is invalid or missing required fields.
+
+    Example:
+        >>> json_str = '{"nodes": [{"id": 0, "x": 0, "y": 0, "width": 10, "height": 20}], "edges": []}'
+        >>> g = from_json(json_str)
+        >>> len(g)
+        1
+    """
+    if isinstance(json_data, str):
+        data = json.loads(json_data)
+    else:
+        data = json_data
+
+    if "nodes" not in data:
+        raise ValueError("JSON data must contain 'nodes' field")
+
+    g = Graph()
+    node_map: dict[int, Node] = {}  # Map from JSON id to Node
+
+    # Create nodes
+    for node_data in data["nodes"]:
+        if "width" not in node_data or "height" not in node_data:
+            raise ValueError(f"Node missing width/height: {node_data}")
+
+        w = float(node_data["width"])
+        h = float(node_data["height"])
+        node_id = node_data.get("id", "unknown")
+        validate_dimensions(w, h, context=f"from_json node {node_id}")
+
+        if apply_positions and "x" in node_data and "y" in node_data:
+            x = float(node_data["x"])
+            y = float(node_data["y"])
+            node = Node.allocate(x, y, w, h)
+        else:
+            node = Node.allocate(w, h)
+
+        # Set external ID if provided and valid (must be positive)
+        if "external_id" in node_data:
+            ext_id = int(node_data["external_id"])
+            if ext_id >= 0:
+                node.set_external_id(ext_id)
+
+        g.add_node(node)
+
+        # Map by JSON id if provided, otherwise by internal id
+        json_id = node_data.get("id", node.id)
+        node_map[json_id] = node
+
+    # Create edges
+    for edge_data in data.get("edges", []):
+        src_id = edge_data.get("source")
+        dst_id = edge_data.get("target")
+
+        if src_id is None or dst_id is None:
+            continue
+
+        if src_id in node_map and dst_id in node_map:
+            g.add_edge(node_map[src_id], node_map[dst_id])
+
+    return g
 
 
+def save_json(graph: Graph, path: str | Path, indent: int | None = 2) -> None:
+    """Save a graph to a JSON file.
+
+    Args:
+        graph: The graph to save.
+        path: Output path for the JSON file.
+        indent: Indentation level for pretty printing.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w") as f:
+        f.write(to_json(graph, indent=indent))
 
 
+def load_json(path: str | Path, apply_positions: bool = True) -> Graph:
+    """Load a graph from a JSON file.
+
+    Args:
+        path: Path to the JSON file.
+        apply_positions: If True, set node positions from JSON data.
+
+    Returns:
+        The loaded Graph.
+
+    Raises:
+        FileNotFoundError: If the file does not exist.
+        ValueError: If the file is not a .json file.
+    """
+    validated_path = validate_path(path, must_exist=True, expected_suffix=".json")
+
+    with open(validated_path) as f:
+        return from_json(f.read(), apply_positions=apply_positions)
 
 
 # =============================================================================
