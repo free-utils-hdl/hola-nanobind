@@ -1170,6 +1170,117 @@ class TestInputValidation:
 # =============================================================================
 
 
+class TestMatplotlibVisualization:
+    """Tests for Matplotlib visualization functionality."""
+
+    def test_plot_graph_import(self):
+        """Test that plot_graph can be imported."""
+        from hola_nano import utils as pu
+
+        assert hasattr(pu, "plot_graph"), "utils should have plot_graph function"
+        assert hasattr(pu, "save_plot"), "utils should have save_plot function"
+        assert hasattr(pu, "plot_comparison"), (
+            "utils should have plot_comparison function"
+        )
+
+    def test_plot_graph_basic(self):
+        """Test basic plot_graph functionality."""
+        pytest.importorskip("matplotlib")
+        import matplotlib
+
+        from hola_nano import utils as pu
+
+        matplotlib.use("Agg")  # Use non-interactive backend
+
+        g = get_test_graph()
+        do_hola(g)
+
+        ax = pu.plot_graph(g, title="Test Graph")
+        assert ax is not None
+
+    def test_plot_graph_empty(self):
+        """Test plot_graph with empty graph."""
+        pytest.importorskip("matplotlib")
+        import matplotlib
+
+        from hola_nano import utils as pu
+
+        matplotlib.use("Agg")
+
+        g = Graph()
+        ax = pu.plot_graph(g, title="Empty Graph")
+        assert ax is not None
+
+    def test_plot_graph_custom_options(self):
+        """Test plot_graph with custom styling options."""
+        pytest.importorskip("matplotlib")
+        import matplotlib
+
+        from hola_nano import utils as pu
+
+        matplotlib.use("Agg")
+
+        g = Graph()
+        n1 = Node.allocate(0.0, 0.0, 20.0, 20.0)
+        n2 = Node.allocate(50.0, 50.0, 20.0, 20.0)
+        g.add_node(n1)
+        g.add_node(n2)
+        g.add_edge(n1, n2)
+
+        ax = pu.plot_graph(
+            g,
+            show_node_ids=False,
+            node_color="red",
+            edge_color="blue",
+            node_alpha=0.5,
+            edge_alpha=0.3,
+        )
+        assert ax is not None
+
+    def test_save_plot_to_file(self):
+        """Test save_plot function writes file correctly."""
+        pytest.importorskip("matplotlib")
+        import matplotlib
+
+        from hola_nano import utils as pu
+
+        matplotlib.use("Agg")
+        import tempfile
+
+        g = Graph()
+        n1 = Node.allocate(0.0, 0.0, 20.0, 20.0)
+        n2 = Node.allocate(50.0, 50.0, 20.0, 20.0)
+        g.add_node(n1)
+        g.add_node(n2)
+        g.add_edge(n1, n2)
+
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
+            temp_path = f.name
+
+        try:
+            pu.save_plot(g, temp_path, title="Test Save")
+            assert os.path.exists(temp_path), "save_plot should create the file"
+            assert os.path.getsize(temp_path) > 0, "saved file should have content"
+        finally:
+            if os.path.exists(temp_path):
+                os.unlink(temp_path)
+
+    def test_plot_comparison(self):
+        """Test plot_comparison function returns figure and axes."""
+        pytest.importorskip("matplotlib")
+        import matplotlib
+
+        matplotlib.use("Agg")
+
+        from hola_nano import utils as pu
+
+        g1 = _create_two_node_graph(50.0, 0.0)
+        g2 = _create_two_node_graph(0.0, 50.0)
+
+        fig, (ax1, ax2) = pu.plot_comparison(g1, g2, titles=("Graph 1", "Graph 2"))
+        assert fig is not None, "plot_comparison should return a figure"
+        assert ax1 is not None, "plot_comparison should return first axes"
+        assert ax2 is not None, "plot_comparison should return second axes"
 
 
 # =============================================================================

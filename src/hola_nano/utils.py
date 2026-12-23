@@ -839,7 +839,249 @@ def load_json(path: str | Path, apply_positions: bool = True) -> Graph:
 # =============================================================================
 
 
+def plot_graph(
+    graph: Graph,
+    ax=None,
+    show_node_ids: bool = True,
+    node_color: str = "lightblue",
+    node_edge_color: str = "black",
+    edge_color: str = "gray",
+    node_alpha: float = 0.8,
+    edge_alpha: float = 0.6,
+    edge_width: float = 1.5,
+    font_size: int = 10,
+    title: str | None = None,
+    figsize: tuple[float, float] = (10, 8),
+):
+    """Plot a hola_nano Graph using matplotlib.
+
+    Renders nodes as rectangles with their actual dimensions and edges as
+    lines connecting node centers.
+
+    Args:
+        graph: The hola_nano Graph to plot.
+        ax: Optional matplotlib Axes to plot on. If None, creates new figure.
+        show_node_ids: If True, display node IDs as labels.
+        node_color: Fill color for nodes.
+        node_edge_color: Border color for nodes.
+        edge_color: Color for edges.
+        node_alpha: Transparency for nodes (0-1).
+        edge_alpha: Transparency for edges (0-1).
+        edge_width: Line width for edges.
+        font_size: Font size for node labels.
+        title: Optional title for the plot.
+        figsize: Figure size as (width, height) if creating new figure.
+
+    Returns:
+        The matplotlib Axes object.
+
+    Raises:
+        ImportError: If matplotlib is not installed.
+
+    Example:
+        >>> import hola_nano_utils as pu
+        >>> g = pu.load_graph("graph.tglf")
+        >>> do_hola(g)
+        >>> ax = pu.plot_graph(g, title="My Graph")
+        >>> import matplotlib.pyplot as plt
+        >>> plt.show()
+    """
+    try:
+        import matplotlib.pyplot as plt
+        from matplotlib.collections import LineCollection
+        from matplotlib.patches import FancyBboxPatch
+    except ImportError as err:
+        raise ImportError(
+            "Matplotlib is required for this function. "
+            "Install it with: pip install matplotlib"
+        ) from err
+
+    # Create figure and axes if not provided
+    if ax is None:
+        _, ax = plt.subplots(figsize=figsize)
+
+    if graph.is_empty():
+        ax.text(
+            0.5,
+            0.5,
+            "Empty Graph",
+            ha="center",
+            va="center",
+            transform=ax.transAxes,
+            fontsize=14,
+        )
+        if title:
+            ax.set_title(title)
+        return ax
+
+    # Collect node data
+    nodes_data = []
+    for node in graph.get_nodes():
+        centre = node.get_centre()
+        dims = node.get_dimensions()
+        nodes_data.append(
+            {
+                "id": node.id,
+                "x": centre.x,
+                "y": centre.y,
+                "width": dims[0],
+                "height": dims[1],
+            }
+        )
+
+    # Get edges from TGLF
+    tglf = graph.to_tglf()
+    edges_list = _parse_tglf_edges_list(tglf)
+
+    # Build node lookup for edge drawing
+    node_lookup = {n["id"]: n for n in nodes_data}
+
+    # Draw edges first (so nodes appear on top)
+    edge_lines = []
+    for edge in edges_list:
+        src_id = edge["source"]
+        dst_id = edge["target"]
+        if src_id in node_lookup and dst_id in node_lookup:
+            src = node_lookup[src_id]
+            dst = node_lookup[dst_id]
+            edge_lines.append([(src["x"], src["y"]), (dst["x"], dst["y"])])
+
+    if edge_lines:
+        lc = LineCollection(
+            edge_lines, colors=edge_color, alpha=edge_alpha, linewidths=edge_width
+        )
+        ax.add_collection(lc)
+
+    # Draw nodes as rectangles
+    for node_data in nodes_data:
+        x = node_data["x"] - node_data["width"] / 2
+        y = node_data["y"] - node_data["height"] / 2
+        rect = FancyBboxPatch(
+            (x, y),
+            node_data["width"],
+            node_data["height"],
+            boxstyle="round,pad=0.02,rounding_size=2",
+            facecolor=node_color,
+            edgecolor=node_edge_color,
+            alpha=node_alpha,
+            linewidth=1.5,
+        )
+        ax.add_patch(rect)
+
+        # Add node ID label
+        if show_node_ids:
+            ax.text(
+                node_data["x"],
+                node_data["y"],
+                str(node_data["id"]),
+                ha="center",
+                va="center",
+                fontsize=font_size,
+                fontweight="bold",
+            )
+
+    # Set axis limits with padding
+    if nodes_data:
+        all_x = [n["x"] for n in nodes_data]
+        all_y = [n["y"] for n in nodes_data]
+        max_dim = max(
+            max(n["width"] for n in nodes_data), max(n["height"] for n in nodes_data)
+        )
+        padding = max_dim * 1.5
+
+        ax.set_xlim(min(all_x) - padding, max(all_x) + padding)
+        ax.set_ylim(min(all_y) - padding, max(all_y) + padding)
+
+    ax.set_aspect("equal")
+    ax.grid(True, alpha=0.3)
+
+    if title:
+        ax.set_title(title)
+
+    return ax
 
 
+def save_plot(graph: Graph, path: str | Path, dpi: int = 150, **kwargs) -> None:
+    """Save a graph visualization to an image file.
+
+    Args:
+        graph: The hola_nano Graph to plot.
+        path: Output path for the image file (supports png, pdf, svg, etc.).
+        dpi: Resolution in dots per inch.
+        **kwargs: Additional arguments passed to plot_graph().
+
+    Raises:
+        ImportError: If matplotlib is not installed.
+
+    Example:
+        >>> import hola_nano_utils as pu
+        >>> g = pu.load_graph("graph.tglf")
+        >>> do_hola(g)
+        >>> pu.save_plot(g, "output.png", title="My Graph")
+    """
+    try:
+        import matplotlib.pyplot as plt
+    except ImportError as err:
+        raise ImportError(
+            "Matplotlib is required for this function. "
+            "Install it with: pip install matplotlib"
+        ) from err
+
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    fig, ax = plt.subplots(figsize=kwargs.pop("figsize", (10, 8)))
+    plot_graph(graph, ax=ax, **kwargs)
+    fig.savefig(path, dpi=dpi, bbox_inches="tight")
+    plt.close(fig)
 
 
+def plot_comparison(
+    graph1: Graph,
+    graph2: Graph,
+    titles: tuple[str, str] = ("Before", "After"),
+    figsize: tuple[float, float] = (16, 7),
+    **kwargs,
+):
+    """Plot two graphs side by side for comparison.
+
+    Useful for comparing a graph before and after layout.
+
+    Args:
+        graph1: First graph to plot.
+        graph2: Second graph to plot.
+        titles: Tuple of titles for each subplot.
+        figsize: Figure size as (width, height).
+        **kwargs: Additional arguments passed to plot_graph().
+
+    Returns:
+        Tuple of (fig, (ax1, ax2)).
+
+    Raises:
+        ImportError: If matplotlib is not installed.
+
+    Example:
+        >>> import hola_nano_utils as pu
+        >>> g = pu.load_graph("graph.tglf")
+        >>> # Save original positions
+        >>> g.push_node_positions()
+        >>> original = g  # Before layout
+        >>> do_hola(g)
+        >>> # Compare layouts (note: same graph object, positions changed)
+        >>> fig, (ax1, ax2) = pu.plot_comparison(original, g)
+    """
+    try:
+        import matplotlib.pyplot as plt
+    except ImportError as err:
+        raise ImportError(
+            "Matplotlib is required for this function. "
+            "Install it with: pip install matplotlib"
+        ) from err
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=figsize)
+
+    plot_graph(graph1, ax=ax1, title=titles[0], **kwargs)
+    plot_graph(graph2, ax=ax2, title=titles[1], **kwargs)
+
+    fig.tight_layout()
+    return fig, (ax1, ax2)
