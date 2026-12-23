@@ -10,8 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - High-level Python API: `HolaGraph`, `HolaNode` and `HolaEdge`, including node
-  and edge editing, routing and disconnection, layout, transforms, SVG/TGLF I/O
-  and automatic node labels.
+  and edge editing, layout, transforms, SVG/TGLF/JSON I/O, NetworkX conversion,
+  validation and automatic node labels.
 - `HolaGraph.route(opts=..., keep_routes=...)` and the low-level
   `Graph.route(routingType, opts, keep_routes)` route in HOLA's router style and
   can keep valid routes while re-routing blocked or missing ones.
