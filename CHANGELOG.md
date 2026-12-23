@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Low-level bindings for `Graph`, `Node`, `Edge`, `HolaOpts`, `ColaOptions`
+  and `avoid` geometry types.
+- Type stubs (`_core.pyi`, `py.typed`) and expanded test suite.
+
 ### Changed
 
 - Built with nanobind via scikit-build-core; CMake automatically clones and
@@ -16,3 +22,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Linked mode remains opt-in for native Windows ARM64 Python 3.10 and explicit
   MinGW/UCRT64 builds.
 - Requires Python 3.10 or later.
+- Uses libdialect's `doHOLAComponents` and `NodeEdgeLookupGuard`; disconnected
+  and cyclic graphs are laid out safely and node degrees remain consistent
+  after layout.
+
+### Fixed
+
+- Layout of disconnected graphs places each component separately, one ideal
+  edge length apart.
+- Cyclic graphs whose nodes all have non-positive x coordinates no longer
+  abort in `faces.cpp`.
+- Symmetric tree layout can place subtrees at negative lateral coordinates.
+- `do_hola` restores tree edges removed from shared nodes during peeling, so
+  degree counts, `disconnect()`, `remove_node()` and repeated layouts remain
+  correct.

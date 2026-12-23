@@ -1,0 +1,632 @@
+"""Comprehensive test suite for hola-nano."""
+
+import math
+import os
+import sys
+from itertools import pairwise
+from os.path import exists, join
+from pathlib import Path
+
+import pytest
+
+PARENT_DIR = os.path.dirname(__file__)
+BUILD_DIR = join(os.path.dirname(PARENT_DIR), "build")
+OUTPUTS_DIR = join(BUILD_DIR, "test-outputs")
+
+try:
+    import hola_nano  # noqa: F401
+except ImportError:
+    # assumes hola_nano has just been built in the project directory
+    sys.path.insert(0, BUILD_DIR)
+
+from hola_nano._core import (  # noqa: E402
+    Edge,
+    Graph,
+    Node,
+    do_hola,
+    graph_from_tglf_file,
+)
+
+
+def output(g, name):
+    """Helper to write graph outputs for visual inspection."""
+    os.makedirs(OUTPUTS_DIR, exist_ok=True)
+    tglf = f"{OUTPUTS_DIR}/{name}.tglf"
+    svg = f"{OUTPUTS_DIR}/{name}.svg"
+    with open(tglf, "w") as f:
+        f.write(g.to_tglf())
+    assert exists(tglf)
+    with open(svg, "w") as f:
+        f.write(g.to_svg())
+    assert exists(svg)
+
+
+def get_test_graph():
+    """Load the standard test graph."""
+    return graph_from_tglf_file(os.path.join(PARENT_DIR, "test_graph.tglf"))
+
+
+def _create_two_node_graph(x2: float, y2: float):
+    """Create a simple two-node graph with second node at (x2, y2)."""
+    g = Graph()
+    n1 = Node.allocate(0.0, 0.0, 20.0, 20.0)
+    n2 = Node.allocate(x2, y2, 20.0, 20.0)
+    g.add_node(n1)
+    g.add_node(n2)
+    g.add_edge(n1, n2)
+    return g
+
+
+# =============================================================================
+# Basic Graph Tests
+# =============================================================================
+
+
+class TestGraph:
+    """Tests for Graph class."""
+
+    def test_empty_graph(self):
+        """Test empty graph creation."""
+        g = Graph()
+        assert g.get_num_nodes() == 0, "empty graph should have 0 nodes"
+        assert g.get_num_edges() == 0, "empty graph should have 0 edges"
+        assert g.is_empty(), "empty graph should return is_empty() True"
+
+    def test_graph_from_tglf_file(self):
+        """Test loading graph from TGLF file."""
+        g = get_test_graph()
+        assert g.get_num_nodes() == 30, "test graph should have 30 nodes"
+        assert g.get_num_edges() == 33, "test graph should have 33 edges"
+        assert not g.is_empty(), "loaded graph should not be empty"
+
+    def test_graph_repr(self):
+        """Test Graph.__repr__ method."""
+        g = Graph()
+        repr_str = repr(g)
+        assert "hola_nano.Graph" in repr_str, "repr should contain class name"
+        assert "0 nodes" in repr_str, "empty graph repr should show 0 nodes"
+        assert "0 edges" in repr_str, "empty graph repr should show 0 edges"
+
+        g = get_test_graph()
+        repr_str = repr(g)
+        assert "30 nodes" in repr_str, "loaded graph repr should show 30 nodes"
+        assert "33 edges" in repr_str, "loaded graph repr should show 33 edges"
+
+    def test_graph_to_tglf(self):
+        """Test TGLF serialization."""
+        g = Graph()
+        n1 = Node.allocate(10.0, 10.0)
+        n2 = Node.allocate(20.0, 20.0)
+        g.add_node(n1)
+        g.add_node(n2)
+        g.add_edge(n1, n2)
+
+        tglf = g.to_tglf()
+        assert isinstance(tglf, str), "to_tglf should return a string"
+        assert len(tglf) > 0, "to_tglf output should not be empty"
+
+    def test_graph_to_svg(self):
+        """Test SVG serialization."""
+        g = get_test_graph()
+        svg = g.to_svg()
+        assert isinstance(svg, str), "to_svg should return a string"
+        assert "<svg" in svg or "svg" in svg.lower(), (
+            "to_svg output should contain svg tag"
+        )
+
+    def test_graph_is_tree(self):
+        """Test tree detection."""
+        # Create a simple tree: A -> B -> C
+        g = Graph()
+        n1 = Node.allocate(10.0, 10.0)
+        n2 = Node.allocate(10.0, 10.0)
+        n3 = Node.allocate(10.0, 10.0)
+        g.add_node(n1)
+        g.add_node(n2)
+        g.add_node(n3)
+        g.add_edge(n1, n2)
+        g.add_edge(n2, n3)
+        assert g.is_tree(), "linear graph A->B->C should be a tree"
+
+        # Add a cycle - no longer a tree
+        g.add_edge(n3, n1)
+        assert not g.is_tree(), "graph with cycle should not be a tree"
+
+
+# =============================================================================
+# Node Tests
+# =============================================================================
+
+
+class TestNode:
+    """Tests for Node class."""
+
+    def test_node_allocate_dimensions(self):
+        """Test Node allocation with width and height."""
+        n = Node.allocate(10.2, 3.4)
+        dims = n.get_dimensions()
+        assert dims == (10.2, 3.4)
+
+    def test_node_allocate_position(self):
+        """Test Node allocation with position and dimensions."""
+        n = Node.allocate(5.0, 10.0, 20.0, 30.0)  # x, y, w, h
+        dims = n.get_dimensions()
+        assert dims == (20.0, 30.0)
+
+    def test_node_repr(self):
+        """Test Node.__repr__ method."""
+        n = Node.allocate(15.5, 25.5)
+        repr_str = repr(n)
+        assert "hola_nano.Node" in repr_str, "repr should contain class name"
+        assert "id=" in repr_str, "repr should contain node id"
+        assert "w=" in repr_str, "repr should contain width"
+        assert "h=" in repr_str, "repr should contain height"
+
+    def test_node_id(self):
+        """Test that each node gets a unique ID."""
+        n1 = Node.allocate(10.0, 10.0)
+        n2 = Node.allocate(10.0, 10.0)
+        assert n1.id != n2.id
+
+    def test_node_set_centre(self):
+        """Test setting node centre position."""
+        g = Graph()
+        n = Node.allocate(10.0, 10.0)
+        g.add_node(n)
+        n.set_centre(100.0, 200.0)
+        centre = n.get_centre()
+        assert centre.x == 100.0, "centre x should be 100.0"
+        assert centre.y == 200.0, "centre y should be 200.0"
+
+    def test_node_translate(self):
+        """Test translating node position."""
+        g = Graph()
+        n = Node.allocate(10.0, 10.0)
+        g.add_node(n)
+        n.set_centre(0.0, 0.0)
+        n.translate(50.0, 75.0)
+        centre = n.get_centre()
+        assert centre.x == 50.0, "translated x should be 50.0"
+        assert centre.y == 75.0, "translated y should be 75.0"
+
+    def test_node_set_dims(self):
+        """Test setting node dimensions."""
+        n = Node.allocate(10.0, 10.0)
+        n.set_dims(30.0, 40.0)
+        dims = n.get_dimensions()
+        assert dims == (30.0, 40.0)
+
+    def test_node_add_padding(self):
+        """Test adding padding to node dimensions."""
+        n = Node.allocate(10.0, 20.0)
+        n.add_padding(5.0, 10.0)
+        dims = n.get_dimensions()
+        assert dims == (15.0, 30.0)
+
+    def test_node_degree(self):
+        """Test node degree (number of edges)."""
+        g = Graph()
+        n1 = Node.allocate(10.0, 10.0)
+        n2 = Node.allocate(10.0, 10.0)
+        n3 = Node.allocate(10.0, 10.0)
+        g.add_node(n1)
+        g.add_node(n2)
+        g.add_node(n3)
+
+        assert n1.get_degree() == 0, "isolated node should have degree 0"
+        g.add_edge(n1, n2)
+        assert n1.get_degree() == 1, "node with one edge should have degree 1"
+        g.add_edge(n1, n3)
+        assert n1.get_degree() == 2, "node with two edges should have degree 2"
+
+    def test_node_is_root(self):
+        """Test root node marking."""
+        n = Node.allocate(10.0, 10.0)
+        assert not n.is_root(), "node should not be root by default"
+        n.set_is_root(True)
+        assert n.is_root(), "node should be root after set_is_root(True)"
+        n.set_is_root(False)
+        assert not n.is_root(), "node should not be root after set_is_root(False)"
+
+
+# =============================================================================
+# Edge Tests
+# =============================================================================
+
+
+class TestEdge:
+    """Tests for Edge class."""
+
+    def test_edge_creation(self):
+        """Test edge creation between nodes."""
+        g = Graph()
+        n1 = Node.allocate(10.0, 10.0)
+        n2 = Node.allocate(20.0, 20.0)
+        g.add_node(n1)
+        g.add_node(n2)
+
+        e = Edge.allocate(n1, n2)
+        g.add_edge(e)
+
+        assert g.get_num_edges() == 1
+
+    def test_edge_add_directly(self):
+        """Test adding edge directly from nodes."""
+        g = Graph()
+        n1 = Node.allocate(10.0, 10.0)
+        n2 = Node.allocate(20.0, 20.0)
+        g.add_node(n1)
+        g.add_node(n2)
+        g.add_edge(n1, n2)
+
+        assert g.get_num_edges() == 1
+
+    def test_edge_repr(self):
+        """Test Edge.__repr__ method."""
+        n1 = Node.allocate(10.0, 10.0)
+        n2 = Node.allocate(20.0, 20.0)
+        e = Edge.allocate(n1, n2)
+        repr_str = repr(e)
+        assert "hola_nano.Edge" in repr_str, "repr should contain class name"
+        assert "id=" in repr_str, "repr should contain edge id"
+
+    def test_edge_id(self):
+        """Test that each edge gets a unique ID."""
+        n1 = Node.allocate(10.0, 10.0)
+        n2 = Node.allocate(20.0, 20.0)
+        n3 = Node.allocate(30.0, 30.0)
+
+        e1 = Edge.allocate(n1, n2)
+        e2 = Edge.allocate(n2, n3)
+
+        assert e1.id() != e2.id()
+
+
+# =============================================================================
+# Layout Tests
+# =============================================================================
+
+
+class TestLayout:
+    """Tests for layout operations."""
+
+    def test_do_hola_layout_algorithm(self):
+        """Test HOLA layout algorithm."""
+        g = get_test_graph()
+        output(g, "before")
+        do_hola(g)
+        output(g, "after")
+        # Verify graph is still valid after layout
+        assert g.get_num_nodes() == 30, "node count should be unchanged after layout"
+        assert g.get_num_edges() == 33, "edge count should be unchanged after layout"
+
+    def test_graph_translate(self):
+        """Test translating entire graph."""
+        g = Graph()
+        n = Node.allocate(10.0, 10.0)
+        g.add_node(n)
+        n.set_centre(0.0, 0.0)
+
+        g.translate(100.0, 200.0)
+
+        centre = n.get_centre()
+        assert centre.x == 100.0, "translated graph x should be 100.0"
+        assert centre.y == 200.0, "translated graph y should be 200.0"
+
+    def test_graph_destress(self):
+        """Test destress layout operation."""
+        g = get_test_graph()
+        # Should not raise
+        g.destress()
+        assert g.get_num_nodes() == 30
+
+
+# =============================================================================
+# Options Tests
+# =============================================================================
+
+
+class TestOptions:
+    """Tests for layout options."""
+
+    def test_hola_opts_creation(self):
+        """Test HolaOpts creation."""
+        from hola_nano._core import HolaOpts
+
+        opts = HolaOpts()
+        # Verify default values exist
+        assert hasattr(opts, "preferConvexTrees"), (
+            "HolaOpts should have preferConvexTrees"
+        )
+        assert hasattr(opts, "nodePaddingScalar"), (
+            "HolaOpts should have nodePaddingScalar"
+        )
+
+    def test_hola_opts_modification(self):
+        """Test modifying HolaOpts."""
+        from hola_nano._core import HolaOpts
+
+        opts = HolaOpts()
+        opts.nodePaddingScalar = 2.0
+        assert opts.nodePaddingScalar == 2.0
+
+    def test_cola_options_creation(self):
+        """Test ColaOptions creation."""
+        from hola_nano._core import ColaOptions
+
+        opts = ColaOptions()
+        assert hasattr(opts, "idealEdgeLength"), (
+            "ColaOptions should have idealEdgeLength"
+        )
+        assert hasattr(opts, "preventOverlaps"), (
+            "ColaOptions should have preventOverlaps"
+        )
+
+    def test_do_hola_with_opts(self):
+        """Test HOLA with custom options."""
+        from hola_nano._core import HolaOpts
+
+        g = get_test_graph()
+        opts = HolaOpts()
+        opts.nodePaddingScalar = 1.5
+        do_hola(g, opts)
+        assert g.get_num_nodes() == 30
+
+
+# =============================================================================
+# BoundingBox Tests
+# =============================================================================
+
+
+class TestBoundingBox:
+    """Tests for BoundingBox class."""
+
+    def test_bounding_box_creation(self):
+        """Test BoundingBox creation."""
+        from hola_nano._core import BoundingBox
+
+        bb = BoundingBox(0.0, 100.0, 0.0, 50.0)
+        assert bb.x == 0.0, "BoundingBox x (min x) should be 0.0"
+        assert bb.X == 100.0, "BoundingBox X (max x) should be 100.0"
+        assert bb.y == 0.0, "BoundingBox y (min y) should be 0.0"
+        assert bb.Y == 50.0, "BoundingBox Y (max y) should be 50.0"
+
+    def test_bounding_box_dimensions(self):
+        """Test BoundingBox width and height."""
+        from hola_nano._core import BoundingBox
+
+        bb = BoundingBox(0.0, 100.0, 0.0, 50.0)
+        assert bb.w() == 100.0, "BoundingBox width should be 100.0"
+        assert bb.h() == 50.0, "BoundingBox height should be 50.0"
+
+    def test_node_bounding_box(self):
+        """Test getting bounding box from node."""
+        n = Node.allocate(20.0, 30.0)
+        bb = n.get_bounding_box()
+        assert bb.w() == 20.0, "node bounding box width should match node width"
+        assert bb.h() == 30.0, "node bounding box height should match node height"
+
+
+
+
+# =============================================================================
+# Avoid Submodule Tests
+# =============================================================================
+
+
+
+
+# =============================================================================
+# Error Handling Tests
+# =============================================================================
+
+
+class TestErrorHandling:
+    """Tests for error handling."""
+
+    def test_invalid_tglf_file(self):
+        """Test that loading non-existent file raises error."""
+        with pytest.raises(Exception):  # noqa: B017
+            graph_from_tglf_file("/nonexistent/path/file.tglf")
+
+    def test_has_node_false(self):
+        """Test has_node returns False for non-existent node."""
+        g = Graph()
+        assert not g.has_node(9999)
+
+    def test_has_edge_false(self):
+        """Test has_edge returns False for non-existent edge."""
+        g = Graph()
+        assert not g.has_edge(9999)
+
+
+# =============================================================================
+# Graph Operations Tests
+# =============================================================================
+
+
+class TestGraphOperations:
+    """Tests for graph operations."""
+
+    def test_graph_max_degree(self):
+        """Test getting maximum degree."""
+        g = Graph()
+        n1 = Node.allocate(10.0, 10.0)
+        n2 = Node.allocate(10.0, 10.0)
+        n3 = Node.allocate(10.0, 10.0)
+        g.add_node(n1)
+        g.add_node(n2)
+        g.add_node(n3)
+        g.add_edge(n1, n2)
+        g.add_edge(n1, n3)
+
+        assert g.get_max_degree() == 2  # n1 has degree 2
+
+    def test_graph_iel(self):
+        """Test ideal edge length."""
+        g = get_test_graph()
+        iel = g.get_iel()
+        assert iel > 0
+
+    def test_graph_avg_node_dim(self):
+        """Test average node dimension."""
+        g = Graph()
+        n1 = Node.allocate(10.0, 20.0)
+        n2 = Node.allocate(30.0, 40.0)
+        g.add_node(n1)
+        g.add_node(n2)
+
+        avg = g.compute_avg_node_dim()
+        # Average of (10+20+30+40)/4 = 25
+        assert avg == 25.0
+
+    def test_push_pop_positions(self):
+        """Test saving and restoring node positions."""
+        g = Graph()
+        n = Node.allocate(10.0, 10.0)
+        g.add_node(n)
+        n.set_centre(0.0, 0.0)
+
+        g.push_node_positions()
+        n.set_centre(100.0, 100.0)
+        centre = n.get_centre()
+        assert centre.x == 100.0, "after set_centre x should be 100.0"
+        assert centre.y == 100.0, "after set_centre y should be 100.0"
+
+        g.pop_node_positions()
+        centre = n.get_centre()
+        assert centre.x == 0.0, "after pop x should be restored to 0.0"
+        assert centre.y == 0.0, "after pop y should be restored to 0.0"
+
+    def test_edge_thickness(self):
+        """Test edge thickness property."""
+        g = Graph()
+        g.set_edge_thickness(2.5)
+        assert g.get_edge_thickness() == 2.5
+
+
+# =============================================================================
+# New Pythonic API Tests
+# =============================================================================
+
+
+class TestPythonicAPI:
+    """Tests for new Pythonic API features."""
+
+    def test_graph_node_count(self):
+        """Test Graph.__len__ method."""
+        g = Graph()
+        assert len(g) == 0, "empty graph should have length 0"
+
+        n1 = Node.allocate(10.0, 10.0)
+        g.add_node(n1)
+        assert len(g) == 1, "graph with 1 node should have length 1"
+
+        n2 = Node.allocate(20.0, 20.0)
+        g.add_node(n2)
+        assert len(g) == 2, "graph with 2 nodes should have length 2"
+
+    def test_graph_get_nodes(self):
+        """Test Graph.get_nodes() method."""
+        g = Graph()
+        n1 = Node.allocate(10.0, 10.0)
+        n2 = Node.allocate(20.0, 20.0)
+        n3 = Node.allocate(30.0, 30.0)
+        g.add_node(n1)
+        g.add_node(n2)
+        g.add_node(n3)
+
+        nodes = g.get_nodes()
+        assert len(nodes) == 3, "get_nodes should return 3 nodes"
+        # Check that we got Node objects
+        for node in nodes:
+            assert hasattr(node, "id"), "each node should have id attribute"
+            assert hasattr(node, "get_dimensions"), (
+                "each node should have get_dimensions"
+            )
+
+    def test_graph_contains(self):
+        """Test Graph.__contains__ method."""
+        g = Graph()
+        n1 = Node.allocate(10.0, 10.0)
+        g.add_node(n1)
+
+        assert n1.id in g, "graph should contain added node id"
+        assert 99999 not in g, "graph should not contain non-existent node id"
+
+    def test_get_nodes_after_layout(self):
+        """Test that get_nodes() works after layout."""
+        g = get_test_graph()
+        do_hola(g)
+
+        nodes = g.get_nodes()
+        assert len(nodes) == 30, "should return all 30 nodes after layout"
+        # Verify positions are set
+        for node in nodes:
+            centre = node.get_centre()
+            # After layout, positions should be defined
+            assert hasattr(centre, "x"), "node centre should have x coordinate"
+            assert hasattr(centre, "y"), "node centre should have y coordinate"
+
+
+# =============================================================================
+# Utilities Module Tests
+# =============================================================================
+
+
+
+
+# =============================================================================
+# JSON Import/Export Tests
+# =============================================================================
+
+
+
+
+# =============================================================================
+# Input Validation Tests
+# =============================================================================
+
+
+
+
+# =============================================================================
+# Matplotlib Visualization Tests
+# =============================================================================
+
+
+
+
+# =============================================================================
+# Routing and Disconnect Tests
+# =============================================================================
+
+
+
+
+# =============================================================================
+# Repeated Layout Regression Tests
+# =============================================================================
+
+# Crashing layouts kill the interpreter (abort or segfault in libdialect), so
+# each case runs in a subprocess and pytest survives.
+_CRASH_PREAMBLE = """
+from hola_nano import HolaGraph
+g = HolaGraph()
+for label in "ABCD":
+    g.add_node(30, 20, label=label)
+"""
+
+
+
+
+
+
+
+
+
+
+
+
+
+
