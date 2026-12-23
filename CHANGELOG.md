@@ -12,7 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `HolaOpts.singleLinePerSide` (opt-in, default `False`) makes all edges leaving
   the same side of a node share one line until they diverge.
 - Low-level bindings for `Graph`, `Node`, `Edge`, `HolaOpts`, `ColaOptions`,
-  `avoid` geometry types, and tree/ACA/constraint APIs.
+  `avoid` geometry types, routing helpers, and tree/ACA/constraint APIs.
+- Low-level routing helpers: `edge_route_points(graph)`,
+  `Edge.get_route_points()` and the experimental `libavoid_rect_route()`.
 - Type stubs (`_core.pyi`, `py.typed`) and expanded test suite.
 
 ### Changed
@@ -31,7 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Full HOLA layouts clamp route ends back inside thin nodes when nudging leaves
-  them in the node padding.
+  them in the node padding, and incremental routing retries a full re-route if
+  kept routes push a new route through a node.
 - Layout of disconnected graphs places each component separately, one ideal
   edge length apart.
 - Cyclic graphs whose nodes all have non-positive x coordinates no longer
