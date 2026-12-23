@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `hola_nano.utils` with validation helpers, `GraphBuilder`, layout option
   presets, NetworkX conversion, JSON serialization and matplotlib plotting.
 - Type stubs (`_core.pyi`, `py.typed`) and expanded test suite.
+- CI source test matrices covering Linux x86_64/aarch64, macOS Intel/ARM64,
+  Windows x86_64 and Windows ARM64 (including Python 3.10 linked tests).
 
 ### Changed
 
