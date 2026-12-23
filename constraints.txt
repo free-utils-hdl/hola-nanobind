@@ -1,0 +1,14 @@
+# Exact direct build/test dependency versions (no hashes).
+# CI and Makefile pass this file via installer constraints / build constraints.
+# Transitive dependencies are resolved by the installer and recorded by CI.
+delvewheel==1.13.4
+matplotlib==3.10.8 ; python_version < "3.11"
+matplotlib==3.11.2 ; python_version >= "3.11"
+mypy==2.5.0
+nanobind==3.1.0
+nanobind-backend==1.0.0
+networkx==3.4.2
+pytest==9.2.0
+ruff==0.14.10
+scikit-build-core==1.2.1
+twine==7.0.0

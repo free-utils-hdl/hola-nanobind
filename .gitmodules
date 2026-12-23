@@ -1,0 +1,4 @@
+[submodule "third-party/adaptagrams"]
+	path = third-party/adaptagrams
+	url = https://github.com/free-utils-hdl/adaptagrams.git
+	branch = aksem
