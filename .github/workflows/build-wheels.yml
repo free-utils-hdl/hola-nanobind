@@ -1,0 +1,245 @@
+name: Build Wheels
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_wheels:
+        description: 'Test wheels after building'
+        type: boolean
+        default: false
+  release:
+    types: [published]
+  # push:
+  #   tags:
+  #     - "v*"
+
+jobs:
+  build_sdist:
+    name: Build sdist
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Build sdist
+        env:
+          PIP_CONSTRAINT: ${{ github.workspace }}/constraints.txt
+        run: pipx run build --sdist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cibw-sdist
+          path: dist/*.tar.gz
+
+  build_wheels:
+    name: Wheels ${{ matrix.os }} ${{ matrix.archs }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux x86_64
+          - os: ubuntu-latest
+            archs: x86_64
+            cibw_build: "cp310-*"
+            config_settings: ""
+            artifact: cibw-wheels-ubuntu-latest-x86_64
+          # Linux ARM64
+          - os: ubuntu-26.04-arm
+            archs: aarch64
+            cibw_build: "cp310-*"
+            config_settings: ""
+            artifact: cibw-wheels-ubuntu-26.04-arm-aarch64
+          # macOS Apple Silicon (macos-latest is arm64)
+          - os: macos-latest
+            archs: arm64
+            cibw_build: "cp310-*"
+            config_settings: ""
+            artifact: cibw-wheels-macos-latest-arm64
+          # macOS Intel x86_64
+          - os: macos-15-intel
+            archs: x86_64
+            cibw_build: "cp310-*"
+            config_settings: ""
+            artifact: cibw-wheels-macos-15-intel-x86_64
+          # Windows x86_64
+          - os: windows-latest
+            archs: AMD64
+            cibw_build: "cp310-*"
+            config_settings: ""
+            artifact: cibw-wheels-windows-latest-AMD64
+          # Windows ARM64 abi3 (Python 3.11-3.15)
+          - os: windows-11-arm
+            archs: ARM64
+            cibw_build: "cp311-*"
+            config_settings: "skbuild.wheel.py-api=cp311"
+            artifact: cibw-wheels-windows-11-arm-ARM64-abi3
+          # Windows ARM64 linked (Python 3.10)
+          - os: windows-11-arm
+            archs: ARM64
+            cibw_build: "cp310-*"
+            config_settings: "skbuild.wheel.py-api= cmake.define.HOLA_NANO_LINKED=ON"
+            artifact: cibw-wheels-windows-11-arm-ARM64-cp310-linked
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Build wheels
+        uses: pypa/cibuildwheel@v4.4.0
+        env:
+          CIBW_BUILD: ${{ matrix.cibw_build }}
+          CIBW_CONFIG_SETTINGS: ${{ matrix.config_settings }}
+          CIBW_SKIP: "*-musllinux_*"
+          CIBW_ARCHS: ${{ matrix.archs }}
+          # Skip tests - optional test job runs separately
+          CIBW_TEST_SKIP: "*"
+          CIBW_ENVIRONMENT_LINUX: "PIP_CONSTRAINT=/project/constraints.txt"
+          CIBW_ENVIRONMENT_MACOS: "PIP_CONSTRAINT=$GITHUB_WORKSPACE/constraints.txt"
+          CIBW_ENVIRONMENT_WINDOWS: "PIP_CONSTRAINT=$GITHUB_WORKSPACE/constraints.txt"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: ./wheelhouse/*.whl
+
+  collect_wheels:
+    name: Collect all wheels
+    needs: [build_wheels, build_sdist]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cibw-*
+          path: dist
+          merge-multiple: true
+
+      - name: List collected files
+        run: ls -la dist/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hola-nano-dist
+          path: dist/
+
+  test_wheels:
+    name: Test ${{ matrix.os }} py${{ matrix.python }}
+    needs: build_wheels
+    if: github.event_name == 'release' || inputs.test_wheels
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Test a representative subset of builds for speed
+          - os: windows-latest
+            python: "3.11"
+            artifact: cibw-wheels-windows-latest-AMD64
+          - os: windows-latest
+            python: "3.15"
+            artifact: cibw-wheels-windows-latest-AMD64
+          - os: windows-11-arm
+            python: "3.10"
+            artifact: cibw-wheels-windows-11-arm-ARM64-cp310-linked
+            nuget_python: "3.10.11"
+          - os: ubuntu-latest
+            python: "3.15"
+            artifact: cibw-wheels-ubuntu-latest-x86_64
+          - os: ubuntu-26.04-arm
+            python: "3.10"
+            artifact: cibw-wheels-ubuntu-26.04-arm-aarch64
+          - os: macos-15-intel
+            python: "3.15"
+            artifact: cibw-wheels-macos-15-intel-x86_64
+          - os: macos-latest
+            python: "3.10"
+            artifact: cibw-wheels-macos-latest-arm64
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        if: ${{ !matrix.nuget_python }}
+        with:
+          python-version: ${{ matrix.python }}
+
+      # actions/setup-python has no prebuilt Python arm64 below 3.11;
+      # use the same NuGet pythonarm64 package that cibuildwheel uses.
+      - name: Install native ARM64 Python ${{ matrix.python }} from NuGet
+        if: ${{ matrix.nuget_python }}
+        shell: pwsh
+        run: |
+          $version = "${{ matrix.nuget_python }}"
+          $zip = Join-Path $env:RUNNER_TEMP "pythonarm64.$version.zip"
+          Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/pythonarm64/$version/pythonarm64.$version.nupkg" -OutFile $zip
+          $installDir = 'C:\nuget-python'
+          Expand-Archive -Path $zip -DestinationPath $installDir -Force
+          $pyDir = Join-Path $installDir 'tools'
+          $pyExe = Join-Path $pyDir 'python.exe'
+          if (-not (Test-Path $pyExe)) { throw "Python executable not found at $pyExe" }
+          & $pyExe -V
+          $pyDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.artifact }}
+          path: wheelhouse
+
+      - name: Install wheel and test dependencies
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -c constraints.txt pytest networkx
+          python -m pip install -c constraints.txt "nanobind-backend; sys_platform != 'win32' or platform_machine != 'ARM64' and platform_machine != 'arm64' or python_version >= '3.11'"
+          python -m pip install hola-nano --no-index --find-links wheelhouse
+
+      - name: Run tests
+        # Override pythonpath to use installed wheel, not src/
+        run: python -m pytest tests -v --ignore=tests/test_examples.py -o "pythonpath="
+
+  upload_pypi:
+    name: Upload to PyPI
+    needs: [build_wheels, build_sdist, test_wheels]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'release' && github.event.action == 'published'
+    environment:
+      name: pypi
+      url: https://pypi.org/p/hola-nano
+    permissions:
+      id-token: write
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cibw-*
+          path: dist
+          merge-multiple: true
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  attest_release_artifacts:
+    name: Attest release artifacts
+    needs: [build_wheels, build_sdist, test_wheels]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'release' && github.event.action == 'published'
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cibw-*
+          path: dist
+          merge-multiple: true
+
+      - name: List built artifacts
+        run: ls -lh dist
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4.2.2
+        with:
+          subject-path: "dist/*"
