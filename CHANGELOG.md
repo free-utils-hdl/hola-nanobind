@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI source test matrices and wheel builds covering Linux x86_64/aarch64,
   macOS Intel/ARM64, Windows x86_64 and Windows ARM64 (abi3 plus Python 3.10
   linked wheel), with optional wheel tests and PyPI trusted-publishing release.
+- Project documentation: README API and usage guide, Windows build notes,
+  disconnected-graph design note and contributing guidelines.
 
 ### Changed
 
