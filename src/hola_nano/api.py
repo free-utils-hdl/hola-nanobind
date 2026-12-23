@@ -632,7 +632,91 @@ class HolaGraph:
             path.write_text(tglf)
         return tglf
 
+    def to_json(self, path: str | Path | None = None, indent: int = 2) -> str:
+        """Export the graph to JSON format.
 
+        Args:
+            path: Optional file path to save the JSON.
+            indent: Indentation level for pretty printing.
+
+        Returns:
+            The JSON content as a string.
+        """
+        data: dict[str, Any] = {
+            "nodes": [],
+            "edges": [],
+            "metadata": {
+                "num_nodes": self.num_nodes,
+                "num_edges": self.num_edges,
+            },
+        }
+
+        for node in self.nodes:
+            node_data: dict[str, Any] = {
+                "id": node.id,
+                "label": node.label,
+                "x": node.x,
+                "y": node.y,
+                "width": node.width,
+                "height": node.height,
+            }
+            data["nodes"].append(node_data)
+
+        for edge in self.edges:
+            edge_data = {
+                "source": edge.source.label,
+                "target": edge.target.label,
+                "source_id": edge.source.id,
+                "target_id": edge.target.id,
+            }
+            data["edges"].append(edge_data)
+
+        json_str = json.dumps(data, indent=indent)
+
+        if path is not None:
+            path = Path(path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json_str)
+
+        return json_str
+
+    def to_networkx(self, include_positions: bool = True):
+        """Convert to a NetworkX graph.
+
+        Requires networkx to be installed.
+
+        Args:
+            include_positions: Include node positions as 'pos' attribute.
+
+        Returns:
+            A networkx.Graph object.
+
+        Raises:
+            ImportError: If networkx is not installed.
+        """
+        try:
+            import networkx as nx
+        except ImportError as err:
+            raise ImportError(
+                "NetworkX is required. Install with: pip install networkx"
+            ) from err
+
+        G = nx.Graph()
+
+        for node in self.nodes:
+            attrs: dict[str, Any] = {
+                "label": node.label,
+                "width": node.width,
+                "height": node.height,
+            }
+            if include_positions:
+                attrs["pos"] = node.position
+            G.add_node(node.label, **attrs)
+
+        for edge in self.edges:
+            G.add_edge(edge.source.label, edge.target.label)
+
+        return G
 
     # -------------------------------------------------------------------------
     # Class methods for loading
@@ -667,7 +751,108 @@ class HolaGraph:
 
         return hola_nano
 
+    @classmethod
+    def from_json(cls, path_or_data: str | Path | dict) -> HolaGraph:
+        """Load a graph from JSON.
 
+        Args:
+            path_or_data: Path to JSON file, JSON string, or dict.
+
+        Returns:
+            A new HolaGraph.
+        """
+        if isinstance(path_or_data, dict):
+            data = path_or_data
+        elif isinstance(path_or_data, Path) or (
+            isinstance(path_or_data, str) and Path(path_or_data).exists()
+        ):
+            path = Path(path_or_data)
+            data = json.loads(path.read_text())
+        else:
+            data = json.loads(path_or_data)
+
+        g = cls()
+
+        # Create nodes
+        node_map: dict[str | int, str] = {}  # old id/label -> new label
+        for node_data in data.get("nodes", []):
+            label = node_data.get("label") or g._generate_label()
+            x = node_data.get("x")
+            y = node_data.get("y")
+            width = node_data.get("width", 20.0)
+            height = node_data.get("height", 20.0)
+
+            g.add_node(width, height, x=x, y=y, label=label)
+
+            # Map old identifiers to new label
+            if "id" in node_data:
+                node_map[node_data["id"]] = label
+            if "label" in node_data:
+                node_map[node_data["label"]] = label
+
+        # Create edges
+        for edge_data in data.get("edges", []):
+            src = edge_data.get("source") or edge_data.get("source_id")
+            tgt = edge_data.get("target") or edge_data.get("target_id")
+
+            if src in node_map and tgt in node_map:
+                g.connect(node_map[src], node_map[tgt])
+
+        return g
+
+    @classmethod
+    def from_networkx(
+        cls,
+        nx_graph,
+        node_width: float = 20.0,
+        node_height: float = 20.0,
+        use_positions: bool = True,
+    ) -> HolaGraph:
+        """Create from a NetworkX graph.
+
+        Requires networkx to be installed.
+
+        Args:
+            nx_graph: A NetworkX graph.
+            node_width: Default node width.
+            node_height: Default node height.
+            use_positions: Use 'pos' attribute if available.
+
+        Returns:
+            A new HolaGraph.
+
+        Raises:
+            ImportError: If networkx is not installed.
+        """
+        try:
+            import networkx as nx  # noqa: F401
+        except ImportError as err:
+            raise ImportError(
+                "NetworkX is required. Install with: pip install networkx"
+            ) from err
+
+        g = cls()
+        node_map: dict[Any, str] = {}
+
+        # Add nodes
+        for nx_node in nx_graph.nodes():
+            attrs = nx_graph.nodes[nx_node]
+            label = str(nx_node)
+            width = attrs.get("width", node_width)
+            height = attrs.get("height", node_height)
+
+            x, y = None, None
+            if use_positions and "pos" in attrs:
+                x, y = attrs["pos"]
+
+            g.add_node(width, height, x=x, y=y, label=label)
+            node_map[nx_node] = label
+
+        # Add edges
+        for src, tgt in nx_graph.edges():
+            g.connect(node_map[src], node_map[tgt])
+
+        return g
 
     # -------------------------------------------------------------------------
     # Context manager for position saving
